@@ -104,3 +104,12 @@ pub fn set_host_hidden(state: State<'_, AppState>, id: String, hidden: bool) -> 
 pub fn mark_host_working(state: State<'_, AppState>, id: String) -> AppResult<crate::settings::Settings> {
     state.settings.update(|s| crate::settings::mark_working(s, &id))
 }
+
+/// Pick the terminal colour preset (None = default). Returns the updated settings.
+#[tauri::command]
+pub fn set_terminal_theme(state: State<'_, AppState>, id: Option<String>) -> AppResult<crate::settings::Settings> {
+    if let Some(t) = id.as_ref().filter(|t| !crate::settings::valid_theme_id(t)) {
+        return Err(crate::error::AppError::Invalid(format!("bad theme id: {t:?}")));
+    }
+    state.settings.update(|s| s.terminal_theme = id)
+}

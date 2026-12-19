@@ -98,6 +98,8 @@ export const MOCK_VIEWS = [
   "gitHostDetails",
   "gitConnect",
   "notLoaded",
+  "appearance",
+  "themeDark",
 ] as const;
 export type MockView = (typeof MOCK_VIEWS)[number];
 
@@ -171,8 +173,10 @@ export function createMockBackend(): { api: Api; events: Events } {
           ? [alias("devbox"), alias("broken"), ...gitHosts]
           : [alias("devbox"), ...gitHosts];
   // Per-Mac settings (settings.json): one git host hidden, only devbox known to work.
-  let settings: Settings = { hiddenHosts: [`ssh:${GIT_HIDDEN}`], workingHosts: ["ssh:devbox"] };
-  const copySettings = (): Settings => ({ hiddenHosts: [...settings.hiddenHosts], workingHosts: [...settings.workingHosts] });
+  // `?mockTheme=<id>` starts with a saved terminal theme (any string, to try unknown ids too).
+  const savedTheme = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("mockTheme");
+  let settings: Settings = { hiddenHosts: [`ssh:${GIT_HIDDEN}`], workingHosts: ["ssh:devbox"], terminalTheme: savedTheme };
+  const copySettings = (): Settings => ({ ...settings, hiddenHosts: [...settings.hiddenHosts], workingHosts: [...settings.workingHosts] });
   const isGit = (t: ConnTarget) => t.kind === "alias" && (t.alias === GIT_HOST || t.alias === GIT_HIDDEN);
   let saved: SavedConnection[] = view === "noHosts" ? [] : [
     {
@@ -444,6 +448,13 @@ export function createMockBackend(): { api: Api; events: Events } {
     markHostWorking: async (id: string) => {
       await delay(40);
       if (!settings.workingHosts.includes(id)) settings = { ...settings, workingHosts: [...settings.workingHosts, id] };
+      return copySettings();
+    },
+    setTerminalTheme: async (id: string | null) => {
+      await delay(40);
+      // Same rule as the backend: a lowercase slug or null.
+      if (id !== null && !/^[a-z0-9-]{1,40}$/.test(id)) throw `invalid terminal theme id: ${JSON.stringify(id)}`;
+      settings = { ...settings, terminalTheme: id };
       return copySettings();
     },
     killSession: async (target: ConnTarget, session: string) => {
@@ -794,6 +805,14 @@ export async function runScenario(): Promise<void> {
         await delay(300);
         app.toggleRaw();
       }
+      return;
+    case "appearance":
+      (await waitFor(() => document.querySelector<HTMLButtonElement>('.sidebar button[aria-label="Appearance"]'))).click();
+      return;
+    case "themeDark":
+      // Live switch of an already rendered session (as from the picker).
+      await delay(200);
+      await app.setTerminalTheme("one-dark");
       return;
     case "notice":
       app.flash("tmux: can't find window: @42 (it may have been closed from another client)");

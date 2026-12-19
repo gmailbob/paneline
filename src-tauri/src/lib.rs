@@ -42,6 +42,7 @@ pub fn run() {
             commands::get_settings,
             commands::set_host_hidden,
             commands::mark_host_working,
+            commands::set_terminal_theme,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

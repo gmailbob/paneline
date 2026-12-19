@@ -9,31 +9,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { RestoreEvent } from "./api";
 import { b64ToBytes } from "./api";
-
-export const terminalTheme: ITheme = {
-  background: "#ffffff",
-  foreground: "#1f2328",
-  cursor: "#1f2328",
-  cursorAccent: "#ffffff",
-  selectionBackground: "rgba(37, 99, 235, 0.18)",
-  selectionInactiveBackground: "rgba(110, 119, 129, 0.16)",
-  black: "#1f2328",
-  red: "#c4314b",
-  green: "#1a7f37",
-  yellow: "#9a6700",
-  blue: "#0969da",
-  magenta: "#8250df",
-  cyan: "#1b7c83",
-  white: "#6e7781",
-  brightBlack: "#57606a",
-  brightRed: "#a40e26",
-  brightGreen: "#116329",
-  brightYellow: "#7d4e00",
-  brightBlue: "#0550ae",
-  brightMagenta: "#6639ba",
-  brightCyan: "#136061",
-  brightWhite: "#8c959f",
-};
+import { presetById } from "./themes";
 
 export interface TermEntry {
   key: string;
@@ -72,6 +48,15 @@ class TerminalRegistry {
   private pending = new Map<string, Pending>();
   private closed = new Set<string>();
   hooks: TerminalHooks | null = null;
+  /** Colours for every terminal (see themes.ts); set by the store from the settings. */
+  private theme: ITheme = presetById(null).theme;
+
+  /** Switch all terminals, open or hidden, to `theme`; new ones are created with it. */
+  setTheme(theme: ITheme): void {
+    if (theme === this.theme) return;
+    this.theme = theme;
+    for (const entry of this.entries.values()) entry.term.options.theme = theme;
+  }
 
   get(connId: string, paneId: string): TermEntry | undefined {
     return this.entries.get(keyOf(connId, paneId));
@@ -184,7 +169,7 @@ class TerminalRegistry {
       fontFamily: '"SF Mono", Menlo, monospace',
       fontSize: 13,
       lineHeight: 1.15,
-      theme: terminalTheme,
+      theme: this.theme,
       scrollback: 5000,
       cursorBlink: false,
       cursorStyle: "block",

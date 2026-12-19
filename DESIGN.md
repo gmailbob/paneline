@@ -15,7 +15,7 @@ terminals with lag-free typing**.
 - Server requirements: `sshd` + `tmux` (3.x). Nothing else is installed on the server.
 
 Non-goals (for now): mosh-style prediction, remote file editing, Claude-specific modes,
-dark theme, mobile.
+a dark app theme (the terminal has colour presets, `src/lib/themes.ts`), mobile.
 
 ## Layout
 
@@ -36,7 +36,8 @@ Rules for everyone:
 - Do not edit files owned by another agent. Adding a dependency is fine (`cargo add` /
   `npm install`), mention it in your report.
 - No listening sockets, no TCP servers. The Vite dev server is loopback-only (`127.0.0.1:1420`).
-- Light theme only.
+- App chrome is light only; terminal colours come from presets in `src/lib/themes.ts`
+  (saved as `terminalTheme` in settings.json).
 - Do not commit; the architect commits.
 
 ## Backend contract

@@ -12,6 +12,9 @@
   const connId = $derived(conn.id);
   const paneId = $derived(pane?.id ?? null);
   const raw = $derived(app.raw);
+  // The whole terminal area (padding, the space beside the pane's cells, the scrollbar track and
+  // the connecting / waiting states) takes the preset's colours, so there is no frame around it.
+  const colors = $derived(app.termPreset.theme);
 
   /** Measure the area, request the client size (debounced) and size the terminal to the pane. */
   function fit() {
@@ -71,7 +74,7 @@
   });
 </script>
 
-<div class="wrap" class:raw>
+<div class="wrap" class:raw style:--term-bg={colors.background} style:--term-fg={colors.foreground}>
   <div class="term" bind:this={container}></div>
   {#if !pane}
     <div class="placeholder">
@@ -96,7 +99,7 @@
     min-height: 0;
     display: flex;
     padding: 10px 4px 6px 14px;
-    background: #fff;
+    background: var(--term-bg);
     box-shadow: inset 2px 0 0 transparent;
     transition: box-shadow 120ms ease;
   }
@@ -118,7 +121,7 @@
   }
   /* xterm.css paints the viewport black; the area outside the pane's cells must match the theme. */
   .term :global(.xterm-viewport) {
-    background-color: #fff !important;
+    background-color: var(--term-bg) !important;
   }
   .placeholder {
     position: absolute;
@@ -127,13 +130,13 @@
     align-items: center;
     justify-content: center;
     gap: 10px;
-    color: var(--text-3);
+    color: color-mix(in srgb, var(--term-fg) 62%, var(--term-bg));
     font-size: 13px;
   }
   .spinner {
     width: 14px;
     height: 14px;
-    border: 2px solid var(--grey-200);
+    border: 2px solid color-mix(in srgb, var(--term-fg) 18%, var(--term-bg));
     border-top-color: var(--accent);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;

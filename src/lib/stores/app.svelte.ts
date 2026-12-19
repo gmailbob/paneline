@@ -3,6 +3,7 @@
 import type { ConnStatus, ConnTarget, HostEntry, LayoutEvent, PaneInfo, Settings, StateEvent, TmuxAction, WindowInfo } from "$lib/api";
 import { api, events, initBackend, mockScenario } from "$lib/backend";
 import { terminals } from "$lib/terminals";
+import { DEFAULT_THEME_ID, presetById, type TerminalPreset } from "$lib/themes";
 
 export interface Conn {
   /** Local id, stable for the lifetime of the entry (survives user-triggered reconnects). */
@@ -66,7 +67,7 @@ class AppStore {
   hosts = $state<HostEntry[]>([]);
   hostsError = $state<string | null>(null);
   hostsLoaded = $state(false);
-  settings = $state<Settings>({ hiddenHosts: [], workingHosts: [] });
+  settings = $state<Settings>({ hiddenHosts: [], workingHosts: [], terminalTheme: null });
   /** Sidebar "Hidden" group expanded (remembered for the session only). */
   hiddenOpen = $state(false);
   conns = $state<Conn[]>([]);
@@ -90,10 +91,18 @@ class AppStore {
   private inFlight = 0;
   private lastSize = new Map<string, { cols: number; rows: number; sent: boolean }>();
   private resizeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Terminal theme id last confirmed by the backend, and whether a theme write is in flight. */
+  private savedTheme: string | null = null;
+  private themeSaving = false;
 
   get shown(): Conn | undefined {
     const v = this.view;
     return v.kind === "conn" ? this.conns.find((c) => c.uid === v.uid) : undefined;
+  }
+
+  /** Colour preset of the terminal area (unknown ids fall back to the default). */
+  get termPreset(): TerminalPreset {
+    return presetById(this.settings.terminalTheme);
   }
 
   get selectedHost(): HostEntry | undefined {
@@ -138,6 +147,10 @@ class AppStore {
     if (this.started) return;
     this.started = true;
     await initBackend();
+    // The terminals follow the selected preset, including optimistic changes from the picker.
+    $effect.root(() => {
+      $effect(() => terminals.setTheme(this.termPreset.theme));
+    });
     terminals.hooks = {
       isRaw: (connId, paneId) => this.isRaw(connId, paneId),
       onAltChange: (connId, paneId, alternate) => {
@@ -177,9 +190,49 @@ class AppStore {
 
   async loadSettings(): Promise<void> {
     try {
-      this.settings = await api.getSettings();
+      const s = await api.getSettings();
+      this.savedTheme = s.terminalTheme;
+      this.adopt(s);
     } catch (e) {
       this.flash(`Couldn’t read Paneline’s settings: ${errText(e)}`);
+    }
+  }
+
+  /** Take settings returned by the backend, keeping a theme choice that is still being saved. */
+  private adopt(s: Settings): void {
+    this.settings = this.themeSaving ? { ...s, terminalTheme: this.settings.terminalTheme } : s;
+  }
+
+  /**
+   * Switch the terminal colour preset: applied at once (live), then persisted. Clicking through
+   * presets quickly sends one write at a time and only the latest choice after the current one,
+   * so the saved theme is always the last one picked. The default is stored as `null`.
+   */
+  async setTerminalTheme(id: string): Promise<void> {
+    const want = presetById(id).id === DEFAULT_THEME_ID ? null : id;
+    this.settings.terminalTheme = want;
+    if (this.themeSaving) return;
+    this.themeSaving = true;
+    try {
+      for (;;) {
+        const sending = this.settings.terminalTheme;
+        let s: Settings;
+        try {
+          s = await api.setTerminalTheme(sending);
+        } catch (e) {
+          this.settings.terminalTheme = this.savedTheme;
+          this.flash(`Couldn’t save the terminal colours: ${errText(e)}`);
+          return;
+        }
+        this.savedTheme = s.terminalTheme;
+        if (this.settings.terminalTheme === sending) {
+          this.themeSaving = false;
+          this.adopt(s);
+          return;
+        }
+      }
+    } finally {
+      this.themeSaving = false;
     }
   }
 
@@ -197,7 +250,7 @@ class AppStore {
     const before = this.settings.hiddenHosts;
     this.settings.hiddenHosts = hidden ? [...before, id] : before.filter((x) => x !== id);
     try {
-      this.settings = await api.setHostHidden(id, hidden);
+      this.adopt(await api.setHostHidden(id, hidden));
     } catch (e) {
       this.settings.hiddenHosts = before;
       this.flash(`Couldn’t ${hidden ? "hide" : "unhide"} the host: ${errText(e)}`);
@@ -210,7 +263,7 @@ class AppStore {
     this.settings.workingHosts = [...this.settings.workingHosts, id];
     api
       .markHostWorking(id)
-      .then((s) => (this.settings = s))
+      .then((s) => this.adopt(s))
       .catch(() => {
         // Not worth a notice: the host just won't auto-list sessions next time.
       });
@@ -439,6 +492,45 @@ class AppStore {
     }
     c.histIdx = null;
     terminals.get(c.id, p.id)?.term.scrollToBottom();
+    return true;
+  }
+
+  // ---- composer draft and local history ----
+  // Components get the Conn as a prop and must not mutate it; these do it on their behalf.
+
+  setDraft(c: Conn, text: string): void {
+    c.draft = text;
+  }
+
+  /** The user edited the input line: stop browsing history. */
+  editDraft(c: Conn, text: string): void {
+    c.draft = text;
+    c.histIdx = null;
+  }
+
+  /** ↑ at the first line: show the previous history entry. False if there is none. */
+  historyBack(c: Conn, current: string): boolean {
+    const h = c.history;
+    if (h.length === 0) return false;
+    if (c.histIdx === null) {
+      c.histDraft = current;
+      c.histIdx = h.length - 1;
+    } else if (c.histIdx > 0) c.histIdx--;
+    else return false;
+    c.draft = h[c.histIdx];
+    return true;
+  }
+
+  /** ↓ at the last line while browsing history: the next entry, or back to the draft. */
+  historyForward(c: Conn): boolean {
+    if (c.histIdx === null) return false;
+    if (c.histIdx < c.history.length - 1) {
+      c.histIdx++;
+      c.draft = c.history[c.histIdx];
+    } else {
+      c.histIdx = null;
+      c.draft = c.histDraft;
+    }
     return true;
   }
 

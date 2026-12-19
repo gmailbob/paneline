@@ -27,7 +27,7 @@ export interface TestResult {
 /** One tmux session on a host. `created`/`activity` are Unix seconds; `attached` counts clients (incl. Paneline). */
 export interface SessionInfo { name: string; windows: number; attached: number; created: number; activity: number }
 /** Per-Mac settings (<app config dir>/settings.json). Host ids are HostEntry.id. */
-export interface Settings { hiddenHosts: string[]; workingHosts: string[] }
+export interface Settings { hiddenHosts: string[]; workingHosts: string[]; terminalTheme: string | null }
 export interface PaneInfo { id: string; index: number; active: boolean; width: number; height: number; title: string; currentCommand: string }
 export interface WindowInfo { id: string; index: number; name: string; active: boolean; panes: PaneInfo[] }
 export type ConnStatus = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
@@ -58,6 +58,8 @@ export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   setHostHidden: (id: string, hidden: boolean) => invoke<Settings>("set_host_hidden", { id, hidden }),
   markHostWorking: (id: string) => invoke<Settings>("mark_host_working", { id }),
+  /** Terminal colour preset id (lowercase slug, see themes.ts); null = default light theme. */
+  setTerminalTheme: (id: string | null) => invoke<Settings>("set_terminal_theme", { id }),
   connect: (target: ConnTarget, session?: string) => invoke<string>("connect", { target, session: session ?? null }),
   disconnect: (connId: string) => invoke<void>("disconnect", { connId }),
   sendInput: (connId: string, paneId: string, text: string, bracketed: boolean, submit: boolean) =>

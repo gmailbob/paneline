@@ -52,19 +52,21 @@
     };
   });
 
-  async function setDraft(text: string, caret: "start" | "end") {
-    conn.draft = text;
+  // `conn` is a prop: its draft and history state change through the store, never directly.
+
+  /** After a history step: caret at the end of the (new) text. */
+  async function caretToEnd() {
     await tick();
     if (!ta) return;
-    const pos = caret === "end" ? text.length : 0;
+    const pos = ta.value.length;
     ta.setSelectionRange(pos, pos);
   }
 
   async function submit() {
     const text = conn.draft;
-    conn.draft = "";
+    app.setDraft(conn, "");
     const ok = await app.send(text);
-    if (!ok && conn.draft === "") conn.draft = text;
+    if (!ok && conn.draft === "") app.setDraft(conn, text);
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -77,26 +79,13 @@
     if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
     const { selectionStart: s, selectionEnd: end, value } = ta;
     if (s !== end) return;
-    if (e.key === "ArrowUp" && !value.slice(0, s).includes("\n")) {
-      const h = conn.history;
-      if (h.length === 0) return;
-      if (conn.histIdx === null) {
-        conn.histDraft = value;
-        conn.histIdx = h.length - 1;
-      } else if (conn.histIdx > 0) conn.histIdx--;
-      else return;
+    const step =
+      e.key === "ArrowUp" && !value.slice(0, s).includes("\n")
+        ? app.historyBack(conn, value)
+        : e.key === "ArrowDown" && !value.slice(s).includes("\n") && app.historyForward(conn);
+    if (step) {
       e.preventDefault();
-      void setDraft(h[conn.histIdx], "end");
-    } else if (e.key === "ArrowDown" && !value.slice(s).includes("\n")) {
-      if (conn.histIdx === null) return;
-      e.preventDefault();
-      if (conn.histIdx < conn.history.length - 1) {
-        conn.histIdx++;
-        void setDraft(conn.history[conn.histIdx], "end");
-      } else {
-        conn.histIdx = null;
-        void setDraft(conn.histDraft, "end");
-      }
+      void caretToEnd();
     }
   }
 </script>
@@ -137,7 +126,7 @@
     <div class="input-row">
       <textarea
         bind:this={ta}
-        bind:value={conn.draft}
+        bind:value={() => conn.draft, (v) => app.editDraft(conn, v)}
         rows="1"
         class="mono"
         placeholder="Type a command — Enter to send, ⇧Enter for a new line, ↑ for history"
@@ -145,9 +134,6 @@
         autocomplete="off"
         autocapitalize="off"
         {onkeydown}
-        oninput={() => {
-          conn.histIdx = null;
-        }}
       ></textarea>
       <button
         type="button"

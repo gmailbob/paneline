@@ -5,6 +5,7 @@
   import ConfirmButton from "./ConfirmButton.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import AppearancePicker from "./AppearancePicker.svelte";
 
   let { onnew }: { onnew: () => void } = $props();
 
@@ -238,6 +239,7 @@
 
   <footer>
     <button type="button" class="btn new" onclick={onnew}>New connection</button>
+    <AppearancePicker />
   </footer>
 </aside>
 
@@ -492,10 +494,14 @@
     line-height: 1.45;
   }
   footer {
+    position: relative;
+    display: flex;
+    gap: 6px;
     padding: 12px;
     border-top: 1px solid var(--border);
   }
   .new {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
   }
 </style>
