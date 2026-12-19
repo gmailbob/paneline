@@ -79,5 +79,7 @@ npm run check                                                 # (repo root) Svel
 - One pane per window is shown at a time (a pane switcher appears when a window is split).
 - Unknown host keys and passphrase prompts aren't handled in-app yet: connect once with `ssh`
   in a terminal (or use ssh-agent) first.
-- The app itself is light only; the terminal has colour presets (palette button in the sidebar
-  footer: Paneline Light, GitHub Light, Solarized Light/Dark, One Dark, Tokyo Night).
+- The app itself is light only; the terminal has 16 colour presets (palette button in the sidebar
+  footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
+  Gruvbox Light/Dark, Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light,
+  Dracula, Nord.

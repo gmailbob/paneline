@@ -109,7 +109,7 @@
     {:else}
       {@render notice()}
       <div class="empty">
-        <div class="empty-mark" aria-hidden="true">›_</div>
+        <div class="empty-mark" aria-hidden="true">&gt;_</div>
         <h1>{app.hosts.length ? "Pick a host to connect" : "Add your first host"}</h1>
         <p>
           {app.hosts.length
@@ -249,18 +249,27 @@
     padding: 32px;
     text-align: center;
   }
+  /* Terminal app icon on Ubuntu's aubergine terminal background, prompt in the top-left. */
   .empty-mark {
+    box-sizing: border-box;
     width: 44px;
     height: 44px;
     margin-bottom: 8px;
-    border: 1px solid var(--border);
+    padding: 6px 0 0 7px;
+    border: 1px solid #2a0820;
     border-radius: 10px;
     display: grid;
-    place-items: center;
+    place-items: start;
     font-family: var(--mono);
     font-size: 15px;
-    color: var(--text-3);
-    background: var(--surface-2);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.06em;
+    color: #ffffff;
+    background: linear-gradient(180deg, #5e2750 0%, #300a24 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      0 2px 6px rgba(48, 10, 36, 0.22);
   }
   .empty h1 {
     margin: 0;

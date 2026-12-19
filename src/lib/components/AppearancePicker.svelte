@@ -160,7 +160,7 @@
     left: 8px;
     bottom: calc(100% + 6px);
     z-index: 50;
-    width: 396px;
+    width: 540px;
     padding: 12px 12px 14px;
     border: 1px solid var(--border-strong);
     border-radius: 10px;
@@ -192,7 +192,7 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 8px;
   }
   .card {

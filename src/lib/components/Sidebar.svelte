@@ -139,8 +139,7 @@
 
 <aside class="sidebar">
   <header class="brand">
-    <span class="logo" aria-hidden="true"></span>
-    <span>Paneline</span>
+    <span>Persistent tmux manager</span>
   </header>
 
   <div class="scroll">
@@ -275,12 +274,6 @@
     font-size: 14px;
     letter-spacing: -0.01em;
   }
-  .logo {
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    background: linear-gradient(135deg, var(--accent) 0 50%, color-mix(in srgb, var(--accent) 55%, white) 50% 100%);
-  }
   .scroll {
     flex: 1;
     overflow-y: auto;
@@ -361,25 +354,33 @@
     font-family: var(--mono);
     font-size: 11px;
   }
-  /* Host-kind badges: same box, different glyph and colour. */
+  /* Host-kind badges: same rounded tile, different glyph and colour. */
   .badge {
     flex: none;
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 16px;
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
     border: 1px solid;
-    border-radius: 4px;
+    border-radius: 5px;
     font-family: var(--mono);
     font-weight: 600;
     line-height: 1;
     letter-spacing: -0.02em;
   }
+  /* A tiny terminal app icon: Ubuntu aubergine (a lighter cut than the empty-state icon so it
+     sits well on the light sidebar), prompt top-left. */
   .badge.ssh {
-    border-color: #c3c7cf;
-    background: var(--surface);
-    color: #3f4552;
-    font-size: 9.5px;
+    place-items: start;
+    padding: 2px 0 0 2.5px;
+    border-color: #4a1d40;
+    background: linear-gradient(180deg, #8a4a7d 0%, #5e2750 100%);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.25);
+    color: #ffffff;
+    text-shadow: 0 0.5px 0 rgba(48, 10, 36, 0.4);
+    font-size: 8px;
+    letter-spacing: -0.06em;
   }
   .badge.saved {
     border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
