@@ -1,0 +1,218 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import { app, type Conn } from "$lib/stores/app.svelte";
+  import QuickKeys from "./QuickKeys.svelte";
+
+  let { conn }: { conn: Conn } = $props();
+
+  let ta = $state<HTMLTextAreaElement | null>(null);
+  const MAX_LINES = 8;
+
+  const connected = $derived(conn.status === "connected");
+  const raw = $derived(app.raw);
+
+  function grow() {
+    if (!ta) return;
+    const cs = getComputedStyle(ta);
+    const line = parseFloat(cs.lineHeight) || 20;
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    ta.style.height = "auto";
+    const max = line * MAX_LINES + pad;
+    ta.style.height = `${Math.min(ta.scrollHeight, max)}px`;
+    ta.style.overflowY = ta.scrollHeight > max ? "auto" : "hidden";
+  }
+
+  $effect(() => {
+    void conn.draft;
+    void tick().then(grow);
+  });
+
+  $effect(() => {
+    app.focusComposer = () => ta?.focus();
+    return () => {
+      app.focusComposer = () => {};
+    };
+  });
+
+  async function setDraft(text: string, caret: "start" | "end") {
+    conn.draft = text;
+    await tick();
+    if (!ta) return;
+    const pos = caret === "end" ? text.length : 0;
+    ta.setSelectionRange(pos, pos);
+  }
+
+  async function submit() {
+    const text = conn.draft;
+    conn.draft = "";
+    const ok = await app.send(text);
+    if (!ok && conn.draft === "") conn.draft = text;
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (!ta || e.isComposing) return;
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      void submit();
+      return;
+    }
+    if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const { selectionStart: s, selectionEnd: end, value } = ta;
+    if (s !== end) return;
+    if (e.key === "ArrowUp" && !value.slice(0, s).includes("\n")) {
+      const h = conn.history;
+      if (h.length === 0) return;
+      if (conn.histIdx === null) {
+        conn.histDraft = value;
+        conn.histIdx = h.length - 1;
+      } else if (conn.histIdx > 0) conn.histIdx--;
+      else return;
+      e.preventDefault();
+      void setDraft(h[conn.histIdx], "end");
+    } else if (e.key === "ArrowDown" && !value.slice(s).includes("\n")) {
+      if (conn.histIdx === null) return;
+      e.preventDefault();
+      if (conn.histIdx < conn.history.length - 1) {
+        conn.histIdx++;
+        void setDraft(conn.history[conn.histIdx], "end");
+      } else {
+        conn.histIdx = null;
+        void setDraft(conn.histDraft, "end");
+      }
+    }
+  }
+</script>
+
+<div class="composer" class:raw>
+  <div class="strip">
+    <QuickKeys disabled={!connected} />
+    <div class="spacer"></div>
+    <button
+      type="button"
+      class="mode"
+      class:on={raw}
+      aria-pressed={raw}
+      title="Raw mode: keys go straight to the terminal (Ctrl+`)"
+      disabled={!connected}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={() => app.toggleRaw()}
+    >
+      <span class="led" aria-hidden="true"></span>Raw <kbd>⌃`</kbd>
+    </button>
+  </div>
+  <div class="input-row">
+    <textarea
+      bind:this={ta}
+      bind:value={conn.draft}
+      rows="1"
+      class="mono"
+      placeholder={raw
+        ? "Raw mode — keys go to the terminal. Ctrl+` to switch back, or type a line here."
+        : "Type a command — Enter to send, ⇧Enter for a new line, ↑ for history"}
+      spellcheck="false"
+      autocomplete="off"
+      autocapitalize="off"
+      {onkeydown}
+      oninput={() => {
+        conn.histIdx = null;
+      }}
+    ></textarea>
+    <button
+      type="button"
+      class="btn primary send"
+      title="Send (Enter)"
+      disabled={!connected}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={submit}>Send</button
+    >
+  </div>
+</div>
+
+<style>
+  .composer {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 12px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    cursor: default;
+  }
+  .mode:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    color: var(--text-1);
+  }
+  .mode.on {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+  .mode:disabled {
+    opacity: 0.45;
+  }
+  .led {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--grey-400);
+  }
+  .mode.on .led {
+    background: var(--accent);
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-3);
+  }
+  .input-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  textarea {
+    flex: 1;
+    resize: none;
+    min-height: 36px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text-1);
+    font-size: 13px;
+    line-height: 20px;
+    outline: none;
+    overflow-y: hidden;
+  }
+  textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .raw textarea:not(:focus) {
+    background: var(--grey-100);
+  }
+  .send {
+    height: 36px;
+  }
+</style>

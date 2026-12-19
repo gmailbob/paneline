@@ -1,0 +1,386 @@
+// Application state: hosts, open connections (several at once, one shown), per-pane mode
+// (composer vs raw) and the glue between backend events, the terminal registry and the UI.
+import type { ConnStatus, ConnTarget, HostEntry, LayoutEvent, PaneInfo, StateEvent, TmuxAction, WindowInfo } from "$lib/api";
+import { api, events, initBackend, mockMode } from "$lib/backend";
+import { terminals } from "$lib/terminals";
+
+export interface Conn {
+  /** Local id, stable for the lifetime of the entry (survives user-triggered reconnects). */
+  uid: number;
+  /** Backend connection id; null while `connect` is in flight. */
+  id: string | null;
+  label: string;
+  target: ConnTarget;
+  session: string;
+  status: ConnStatus;
+  message: string | null;
+  sessionName: string;
+  windows: WindowInfo[];
+  history: string[];
+  /** Position while browsing history (null = editing the draft). */
+  histIdx: number | null;
+  /** Draft saved when history browsing started. */
+  histDraft: string;
+  draft: string;
+}
+
+export type View = { kind: "none" } | { kind: "host"; hostId: string } | { kind: "conn"; uid: number };
+
+export const SESSION_RE = /^[A-Za-z0-9_.-]+$/;
+const HISTORY_MAX = 200;
+const RESIZE_DEBOUNCE_MS = 100;
+
+export function errText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return String(e);
+}
+
+export const paneKey = (connId: string, paneId: string) => `${connId}/${paneId}`;
+
+export function activeWindow(c: Conn): WindowInfo | undefined {
+  return c.windows.find((w) => w.active) ?? c.windows[0];
+}
+export function activePane(c: Conn): PaneInfo | undefined {
+  const w = activeWindow(c);
+  return w?.panes.find((p) => p.active) ?? w?.panes[0];
+}
+
+class AppStore {
+  hosts = $state<HostEntry[]>([]);
+  hostsError = $state<string | null>(null);
+  hostsLoaded = $state(false);
+  conns = $state<Conn[]>([]);
+  view = $state<View>({ kind: "none" });
+  /** Transient notice for failed actions, shown in the main area. */
+  notice = $state<string | null>(null);
+  /** paneKey -> pane is on the alternate screen. */
+  alt = $state<Record<string, boolean>>({});
+  /** paneKey -> manual raw-mode choice; cleared on the next screen switch. */
+  rawOverride = $state<Record<string, boolean>>({});
+
+  /** Registered by the Composer / TerminalView components. */
+  focusComposer: () => void = () => {};
+  focusTerminal: () => void = () => {};
+
+  private nextUid = 1;
+  private started = false;
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingState = new Map<string, StateEvent>();
+  private pendingLayout = new Map<string, LayoutEvent>();
+  private inFlight = 0;
+  private lastSize = new Map<string, { cols: number; rows: number; sent: boolean }>();
+  private resizeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  get shown(): Conn | undefined {
+    const v = this.view;
+    return v.kind === "conn" ? this.conns.find((c) => c.uid === v.uid) : undefined;
+  }
+
+  get selectedHost(): HostEntry | undefined {
+    const v = this.view;
+    return v.kind === "host" ? this.hosts.find((h) => h.id === v.hostId) : undefined;
+  }
+
+  byId(connId: string): Conn | undefined {
+    return this.conns.find((c) => c.id === connId);
+  }
+
+  isRaw(connId: string, paneId: string): boolean {
+    const k = paneKey(connId, paneId);
+    return this.rawOverride[k] ?? this.alt[k] ?? false;
+  }
+
+  /** Raw mode of the shown connection's active pane. */
+  get raw(): boolean {
+    const c = this.shown;
+    const p = c && activePane(c);
+    return !!(c?.id && p && this.isRaw(c.id, p.id));
+  }
+
+  toggleRaw(): void {
+    const c = this.shown;
+    const p = c && activePane(c);
+    if (!c?.id || !p) return;
+    const k = paneKey(c.id, p.id);
+    const next = !this.isRaw(c.id, p.id);
+    this.rawOverride[k] = next;
+    if (next) this.focusTerminal();
+    else this.focusComposer();
+  }
+
+  flash(msg: string): void {
+    this.notice = msg;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => (this.notice = null), 6000);
+  }
+
+  async init(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+    await initBackend();
+    terminals.hooks = {
+      isRaw: (connId, paneId) => this.isRaw(connId, paneId),
+      onAltChange: (connId, paneId, alternate) => {
+        const k = paneKey(connId, paneId);
+        this.alt[k] = alternate;
+        delete this.rawOverride[k];
+        const c = this.shown;
+        const p = c && activePane(c);
+        if (c?.id === connId && p?.id === paneId) {
+          if (alternate) this.focusTerminal();
+          else this.focusComposer();
+        }
+      },
+      redirectToComposer: () => this.focusComposer(),
+      onData: (connId, paneId, data) => {
+        api.sendRaw(connId, paneId, data).catch((e) => this.flash(errText(e)));
+      },
+    };
+    await Promise.all([
+      events.onOutput((e) => terminals.output(e.connId, e.paneId, e.dataB64)),
+      events.onRestore((e) => terminals.restore(e)),
+      events.onState((e) => this.onState(e)),
+      events.onLayout((e) => this.onLayout(e)),
+    ]);
+    await this.refreshHosts();
+    if (mockMode && this.hosts[0]) await this.connect(this.hosts[0], "main");
+  }
+
+  async refreshHosts(): Promise<void> {
+    try {
+      this.hosts = await api.listHosts();
+      this.hostsError = null;
+    } catch (e) {
+      this.hostsError = errText(e);
+    } finally {
+      this.hostsLoaded = true;
+    }
+  }
+
+  async deleteHost(id: string): Promise<void> {
+    try {
+      await api.deleteConnection(id);
+      if (this.view.kind === "host" && this.view.hostId === id) this.view = { kind: "none" };
+      await this.refreshHosts();
+    } catch (e) {
+      this.flash(errText(e));
+    }
+  }
+
+  async connect(host: HostEntry, session: string): Promise<void> {
+    const c: Conn = {
+      uid: this.nextUid++,
+      id: null,
+      label: host.name,
+      target: host.target,
+      session,
+      status: "connecting",
+      message: null,
+      sessionName: session,
+      windows: [],
+      history: [],
+      histIdx: null,
+      histDraft: "",
+      draft: "",
+    };
+    this.conns.push(c);
+    this.view = { kind: "conn", uid: c.uid };
+    await this.startConnect(c.uid);
+  }
+
+  /** Reconnect an entry that ended (error / disconnected) as a fresh backend connection. */
+  async reconnect(uid: number): Promise<void> {
+    const c = this.conns.find((x) => x.uid === uid);
+    if (!c) return;
+    if (c.id) terminals.disposeConn(c.id);
+    c.id = null;
+    c.windows = [];
+    c.status = "connecting";
+    c.message = null;
+    await this.startConnect(uid);
+  }
+
+  private async startConnect(uid: number): Promise<void> {
+    const entry = () => this.conns.find((x) => x.uid === uid);
+    const c = entry();
+    if (!c) return;
+    this.inFlight++;
+    try {
+      const id = await api.connect(c.target, c.session);
+      const now = entry();
+      if (!now) {
+        // Closed while connecting.
+        api.disconnect(id).catch(() => {});
+        terminals.disposeConn(id);
+        return;
+      }
+      now.id = id;
+      const st = this.pendingState.get(id);
+      const lay = this.pendingLayout.get(id);
+      this.pendingState.delete(id);
+      this.pendingLayout.delete(id);
+      if (st) this.onState(st);
+      if (lay) this.onLayout(lay);
+    } catch (e) {
+      const now = entry();
+      if (now) {
+        now.status = "error";
+        now.message = errText(e);
+      }
+    } finally {
+      this.inFlight--;
+      if (this.inFlight === 0) {
+        this.pendingState.clear();
+        this.pendingLayout.clear();
+      }
+    }
+  }
+
+  /** Disconnect (if live) and remove the entry. */
+  async close(uid: number): Promise<void> {
+    const idx = this.conns.findIndex((x) => x.uid === uid);
+    if (idx < 0) return;
+    const c = this.conns[idx];
+    const id = c.id;
+    const live = c.status !== "disconnected" && c.status !== "error";
+    this.conns.splice(idx, 1);
+    if (this.view.kind === "conn" && this.view.uid === uid) {
+      const next = this.conns[Math.min(idx, this.conns.length - 1)];
+      this.view = next ? { kind: "conn", uid: next.uid } : { kind: "none" };
+    }
+    if (id) {
+      terminals.disposeConn(id);
+      this.lastSize.delete(id);
+      for (const k of Object.keys(this.alt)) if (k.startsWith(id + "/")) delete this.alt[k];
+      for (const k of Object.keys(this.rawOverride)) if (k.startsWith(id + "/")) delete this.rawOverride[k];
+      if (live) {
+        try {
+          await api.disconnect(id);
+        } catch (e) {
+          this.flash(errText(e));
+        }
+      }
+    }
+  }
+
+  private onState(e: StateEvent): void {
+    const c = this.byId(e.connId);
+    if (!c) {
+      if (this.inFlight > 0) this.pendingState.set(e.connId, e);
+      return;
+    }
+    const was = c.status;
+    c.status = e.status;
+    c.message = e.message;
+    if (e.status === "connected" && was !== "connected") {
+      // Re-send the last known size (once after connect / re-attach).
+      const s = this.lastSize.get(e.connId);
+      if (s) this.sendResize(e.connId, s.cols, s.rows);
+    }
+  }
+
+  private onLayout(e: LayoutEvent): void {
+    const c = this.byId(e.connId);
+    if (!c) {
+      if (this.inFlight > 0) this.pendingLayout.set(e.connId, e);
+      return;
+    }
+    c.sessionName = e.sessionName;
+    c.windows = [...e.windows].sort((a, b) => a.index - b.index);
+    const live = new Set<string>();
+    for (const w of e.windows) for (const p of w.panes) live.add(p.id);
+    terminals.prune(e.connId, live);
+  }
+
+  /** Debounced client resize for a connection. */
+  requestResize(connId: string, cols: number, rows: number): void {
+    const prev = this.lastSize.get(connId);
+    if (prev && prev.sent && prev.cols === cols && prev.rows === rows) return;
+    this.lastSize.set(connId, { cols, rows, sent: false });
+    clearTimeout(this.resizeTimers.get(connId));
+    this.resizeTimers.set(
+      connId,
+      setTimeout(() => {
+        this.resizeTimers.delete(connId);
+        const s = this.lastSize.get(connId);
+        if (s) this.sendResize(connId, s.cols, s.rows);
+      }, RESIZE_DEBOUNCE_MS),
+    );
+  }
+
+  private sendResize(connId: string, cols: number, rows: number): void {
+    const c = this.byId(connId);
+    if (!c || c.status !== "connected") return;
+    this.lastSize.set(connId, { cols, rows, sent: true });
+    api.resize(connId, cols, rows).catch((e) => this.flash(errText(e)));
+  }
+
+  async tmux(c: Conn, action: TmuxAction): Promise<void> {
+    if (!c.id) return;
+    // Optimistic selection so tab / pane switches feel instant; the next layout snapshot wins.
+    if (action.type === "selectWindow") {
+      for (const w of c.windows) w.active = w.id === action.windowId;
+    } else if (action.type === "selectPane") {
+      const w = activeWindow(c);
+      if (w) for (const p of w.panes) p.active = p.id === action.paneId;
+    }
+    try {
+      await api.tmuxAction(c.id, action);
+    } catch (e) {
+      this.flash(errText(e));
+    }
+  }
+
+  selectWindowAt(position: number): void {
+    const c = this.shown;
+    const w = c?.windows[position];
+    if (c && w) void this.tmux(c, { type: "selectWindow", windowId: w.id });
+  }
+
+  newWindow(): void {
+    const c = this.shown;
+    if (c?.status === "connected") void this.tmux(c, { type: "newWindow" });
+  }
+
+  /** Send a composer line to the shown connection's active pane. */
+  async send(text: string): Promise<boolean> {
+    const c = this.shown;
+    const p = c && activePane(c);
+    if (!c?.id || !p || c.status !== "connected") return false;
+    const short = !text.includes("\n") && text.length <= 200;
+    // Long or multi-line text goes as a paste: the backend uses tmux `paste-buffer -p`,
+    // which adds bracketed-paste markers only if the pane's program asked for them.
+    const bracketed = !short;
+    try {
+      await api.sendInput(c.id, p.id, text, bracketed, true);
+    } catch (e) {
+      this.flash(errText(e));
+      return false;
+    }
+    if (text.trim() && c.history[c.history.length - 1] !== text) {
+      c.history.push(text);
+      if (c.history.length > HISTORY_MAX) c.history.splice(0, c.history.length - HISTORY_MAX);
+    }
+    c.histIdx = null;
+    terminals.get(c.id, p.id)?.term.scrollToBottom();
+    return true;
+  }
+
+  /** Send raw bytes (quick keys) to the shown connection's active pane. */
+  sendRaw(data: string): void {
+    const c = this.shown;
+    const p = c && activePane(c);
+    if (!c?.id || !p || c.status !== "connected") return;
+    api.sendRaw(c.id, p.id, data).catch((e) => this.flash(errText(e)));
+  }
+
+  /** Whether the shown pane wants application-cursor arrow keys (ESC O A instead of ESC [ A). */
+  appCursor(): boolean {
+    const c = this.shown;
+    const p = c && activePane(c);
+    return !!(c?.id && p && terminals.get(c.id, p.id)?.term.modes.applicationCursorKeysMode);
+  }
+}
+
+export const app = new AppStore();

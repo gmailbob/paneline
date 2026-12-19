@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub mod config; // ~/.ssh/config host listing (+Include)
 pub mod parse; // "ssh -p 22 -i k user@host" -> ConnTarget (allowlisted flags)
 pub mod store; // saved connections JSON
+mod probe; // `ssh -G` output parsing + test_connection script/markers
 
 /// Path to the `ssh` executable (Windows: System32\OpenSSH\ssh.exe if present, else PATH).
 pub fn ssh_program() -> PathBuf {
@@ -84,10 +85,8 @@ pub fn build_command(target: &ConnTarget, extra: &[&str], remote_command: &str) 
 }
 
 pub fn expand_tilde(p: &str) -> String {
-    if let Some(rest) = p.strip_prefix("~/") {
-        if let Some(h) = dirs::home_dir() {
-            return h.join(rest).to_string_lossy().into_owned();
-        }
+    if let (Some(rest), Some(h)) = (p.strip_prefix("~/"), dirs::home_dir()) {
+        return h.join(rest).to_string_lossy().into_owned();
     }
     p.to_string()
 }
@@ -104,8 +103,16 @@ pub fn list_config_hosts(config_path: &Path) -> AppResult<Vec<HostEntry>> {
 
 /// Effective settings via `ssh -G <target_args>` (OpenSSH does all config resolution).
 pub async fn resolve(target: &ConnTarget) -> AppResult<HostDetails> {
-    let _ = target;
-    Err(AppError::Ssh("resolve: not implemented yet".into()))
+    let mut cmd = tokio::process::Command::new(ssh_program());
+    cmd.arg("-G").args(target_args(target)?);
+    cmd.stdin(std::process::Stdio::null()).kill_on_drop(true);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output())
+        .await
+        .map_err(|_| AppError::Ssh("ssh -G timed out".into()))??;
+    if !out.status.success() {
+        return Err(AppError::Ssh(probe::stderr_or_status(&out)));
+    }
+    probe::parse_dump_g(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// Parse a pasted ssh command line into a target (allowlisted flags only).
@@ -115,8 +122,25 @@ pub fn parse_ssh_command(cmdline: &str) -> AppResult<ConnTarget> {
 
 /// One non-interactive round trip: reachability, latency, OS, tmux & claude versions.
 pub async fn test_connection(target: &ConnTarget) -> AppResult<TestResult> {
-    let _ = target;
-    Err(AppError::Ssh("test_connection: not implemented yet".into()))
+    // -T: never request a TTY, even if the user's config says RequestTTY.
+    let mut cmd = build_command(target, &["-T"], probe::TEST_SCRIPT)?;
+    cmd.stdin(std::process::Stdio::null());
+    let start = std::time::Instant::now();
+    let out = match tokio::time::timeout(probe::TEST_TIMEOUT, cmd.output()).await {
+        Err(_) => {
+            return Ok(TestResult {
+                error: Some(format!("timed out after {} s", probe::TEST_TIMEOUT.as_secs())),
+                ..Default::default()
+            })
+        }
+        Ok(Err(e)) => return Ok(TestResult { error: Some(format!("failed to run ssh: {e}")), ..Default::default() }),
+        Ok(Ok(out)) => out,
+    };
+    let elapsed = start.elapsed().as_millis() as u64;
+    if !out.status.success() {
+        return Ok(TestResult { error: Some(probe::stderr_or_status(&out)), ..Default::default() });
+    }
+    Ok(probe::parse_markers(&String::from_utf8_lossy(&out.stdout), elapsed))
 }
 
 pub use store::Store;

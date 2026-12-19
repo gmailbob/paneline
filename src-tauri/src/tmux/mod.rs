@@ -2,11 +2,22 @@
 //! process per connection; all panes/windows of that session are multiplexed over it.
 //!
 //! OWNER: agent "tmux". Public signatures of `Manager` are the contract; keep them.
+//!
+//! Structure: `Manager` keeps an `Arc<Mutex<HashMap<conn id, Conn>>>`. Each `Conn` has a
+//! supervisor task (`client::supervise`) that runs one `Session` per ssh process and reconnects
+//! with backoff. A session = writer task (command queue -> stdin) + reader loop (stdout ->
+//! replies / notifications / events) + layout debouncer. See `client.rs` for the event-ordering
+//! guarantees the UI can rely on.
 use crate::error::{AppError, AppResult};
 use crate::types::{ConnTarget, TmuxAction};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
+mod client;
 pub mod protocol; // control-mode line parser (%begin/%end/%error, %output, notifications)
+
+/// Bytes of pasted text per `set-buffer` command (each byte may become 4 characters).
+const PASTE_CHUNK: usize = 4096;
 
 /// Abstraction over "emit an event to the UI" so the manager is testable without Tauri.
 pub trait EventSink: Send + Sync + 'static {
@@ -15,11 +26,25 @@ pub trait EventSink: Send + Sync + 'static {
 
 pub struct Manager {
     sink: Arc<dyn EventSink>,
+    conns: client::ConnMap,
+}
+
+fn check_pane(pane_id: &str) -> AppResult<()> {
+    if protocol::is_pane_id(pane_id) { Ok(()) } else { Err(AppError::Invalid(format!("bad pane id: {pane_id:?}"))) }
+}
+
+fn check_window(window_id: &str) -> AppResult<()> {
+    if protocol::is_window_id(window_id) { Ok(()) } else { Err(AppError::Invalid(format!("bad window id: {window_id:?}"))) }
 }
 
 impl Manager {
     pub fn new(sink: Arc<dyn EventSink>) -> Self {
-        Self { sink }
+        Self { sink, conns: Arc::new(Mutex::new(HashMap::new())) }
+    }
+
+    fn conn(&self, conn_id: &str) -> AppResult<Arc<client::Conn>> {
+        let map = self.conns.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(conn_id).cloned().ok_or_else(|| AppError::NotConnected(conn_id.into()))
     }
 
     /// Start (or attach to) tmux session `session` on `target`. Returns a new conn id.
@@ -27,43 +52,90 @@ impl Manager {
     /// then EV_OUTPUT as output arrives. Reconnects automatically (with backoff) if the
     /// ssh process dies unexpectedly, until `disconnect`.
     pub async fn connect(&self, target: ConnTarget, session: String) -> AppResult<String> {
-        let _ = (&self.sink, target, session);
-        Err(AppError::Tmux("connect: not implemented yet".into()))
+        if !protocol::is_valid_session(&session) {
+            return Err(AppError::Invalid(format!(
+                "bad session name {session:?} (letters, digits, '-', '_', '.')"
+            )));
+        }
+        crate::ssh::target_args(&target)?; // validate before returning an id
+        let id = uuid::Uuid::new_v4().to_string();
+        let conn = Arc::new(client::Conn::new(id.clone(), session, self.sink.clone()));
+        self.conns.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), conn.clone());
+        tokio::spawn(client::supervise(conn, target, self.conns.clone()));
+        Ok(id)
     }
 
     /// Detach (tmux session keeps running on the server) and stop reconnecting.
     pub async fn disconnect(&self, conn_id: &str) -> AppResult<()> {
-        Err(AppError::NotConnected(conn_id.into()))
+        self.conn(conn_id)?.stop().await;
+        Ok(())
     }
 
-    /// Send composed text to a pane. Text is delivered as bytes (`send-keys -H`).
-    /// `bracketed`: wrap in ESC[200~ ... ESC[201~ (the UI knows the pane's mode).
-    /// `submit`: append CR (Enter) after the text.
+    /// Send composed text to a pane.
+    /// `bracketed` = deliver as a paste: via a tmux buffer and `paste-buffer -p`, so tmux
+    /// adds bracketed-paste markers only when the pane's program enabled them (the UI
+    /// can't know after a restore). Otherwise the text is typed as keys (`send-keys -H`).
+    /// `submit`: press Enter (CR) afterwards.
     pub async fn send_input(&self, conn_id: &str, pane_id: &str, text: &str, bracketed: bool, submit: bool) -> AppResult<()> {
-        let _ = (pane_id, text, bracketed, submit);
-        Err(AppError::NotConnected(conn_id.into()))
+        check_pane(pane_id)?;
+        let conn = self.conn(conn_id)?;
+        if bracketed && !text.is_empty() {
+            let buf = format!("paneline-{}", uuid::Uuid::new_v4().simple());
+            let mut cmds = protocol::paste_commands(pane_id, text, &buf, PASTE_CHUNK);
+            if submit {
+                cmds.extend(protocol::send_keys_commands(pane_id, b"\r", 1));
+            }
+            return conn.exec_lines(cmds).await;
+        }
+        conn.send_bytes(pane_id, &protocol::input_bytes(text, false, submit)).await
     }
 
     /// Raw keystroke data exactly as xterm.js `onData` produced it (may contain escapes).
     pub async fn send_raw(&self, conn_id: &str, pane_id: &str, data: &str) -> AppResult<()> {
-        let _ = (pane_id, data);
-        Err(AppError::NotConnected(conn_id.into()))
+        check_pane(pane_id)?;
+        let conn = self.conn(conn_id)?;
+        conn.send_bytes(pane_id, data.as_bytes()).await
     }
 
     /// Client size in cells (`refresh-client -C cols,rows`).
     pub async fn resize(&self, conn_id: &str, cols: u16, rows: u16) -> AppResult<()> {
-        let _ = (cols, rows);
-        Err(AppError::NotConnected(conn_id.into()))
+        if !(1..=10000).contains(&cols) || !(1..=10000).contains(&rows) {
+            return Err(AppError::Invalid(format!("bad size {cols}x{rows}")));
+        }
+        self.conn(conn_id)?.resize(cols, rows).await
     }
 
     pub async fn action(&self, conn_id: &str, action: TmuxAction) -> AppResult<()> {
-        let _ = action;
-        Err(AppError::NotConnected(conn_id.into()))
+        let cmd = match &action {
+            TmuxAction::NewWindow => "new-window".to_string(),
+            TmuxAction::SelectWindow { window_id } => {
+                check_window(window_id)?;
+                format!("select-window -t {window_id}")
+            }
+            TmuxAction::SelectPane { pane_id } => {
+                check_pane(pane_id)?;
+                format!("select-pane -t {pane_id}")
+            }
+            TmuxAction::KillWindow { window_id } => {
+                check_window(window_id)?;
+                format!("kill-window -t {window_id}")
+            }
+            TmuxAction::RenameWindow { window_id, name } => {
+                check_window(window_id)?;
+                let arg = protocol::window_name_arg(name)
+                    .ok_or_else(|| AppError::Invalid("window name must be non-empty, without control characters".into()))?;
+                format!("rename-window -t {window_id} {arg}")
+            }
+        };
+        let sess = self.conn(conn_id)?.live()?;
+        let r = sess.exec(cmd).await;
+        sess.kick_layout(); // not every action produces a notification for our own client
+        r.map(|_| ())
     }
 
     /// Re-capture a pane and emit EV_RESTORE.
     pub async fn request_restore(&self, conn_id: &str, pane_id: &str) -> AppResult<()> {
-        let _ = pane_id;
-        Err(AppError::NotConnected(conn_id.into()))
+        check_pane(pane_id)?;
+        self.conn(conn_id)?.restore(pane_id).await
     }
 }
