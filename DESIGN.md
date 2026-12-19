@@ -93,13 +93,19 @@ Events (backend → UI), payloads in `types.rs`:
 - Restore a pane: `capture-pane -p -e -N -t <pane> -S -2000` (and `-a` if `#{alternate_on}`),
   `display -p -t <pane> '#{cursor_x} #{cursor_y} #{alternate_on}'`; emit `pl://restore`.
   Lines from capture-pane are joined with `\r\n`.
-- Input: everything goes through `send-keys -t <pane> -H <hex bytes>`, chunked (≤ 1024
-  bytes per command). `send_input`: optional bracketed-paste wrapper, optional CR.
-  `send_raw`: bytes of the xterm data as-is.
+- Input: typed text and raw keys go through `send-keys -t <pane> -H <hex bytes>`, chunked
+  (≤ 1024 bytes per command). `send_input(bracketed=true)` means "deliver as a paste":
+  `set-buffer` (octal-escaped double-quoted chunks) + `paste-buffer -p -d`, so tmux adds
+  bracketed-paste markers only if the pane's program enabled them. `send_raw`: xterm data as-is.
+  The UI sends everything for a connection through one ordered queue and merges raw keys
+  while a send is in flight.
 - Size: `refresh-client -C <cols>,<rows>` (tmux 3.x syntax; verify `x` vs `,`).
-- Reconnect: if the process exits and the user didn't disconnect, emit `reconnecting`, retry
-  with backoff 1, 2, 5, 10, 10 … s, re-attach, re-send the last size, re-emit layout and
-  restore every pane. `disconnect` sends `detach-client` (or kills ssh) and emits `disconnected`.
+- Reconnect: if ssh dies and the user didn't disconnect, emit `reconnecting`, retry with
+  backoff 1, 2, 5, 10, 10 … s (reset only after an attach that lasted 30 s), re-attach,
+  re-send the last size, re-emit layout and restore every pane. A bare `%exit` (session
+  killed, last window closed, detached elsewhere) ends in `disconnected` instead of silently
+  creating a new session. `disconnect` sends `detach-client` (then kills ssh) and emits
+  `disconnected`. Reply blocks with flags 0 (from the user's tmux hooks) are ignored.
 - Flow control: `refresh-client -f pause-after=…` is optional; not required for v1.
 
 ## UI
