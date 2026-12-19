@@ -1,0 +1,79 @@
+//! Thin #[tauri::command] layer. OWNER: architect.
+use crate::error::AppResult;
+use crate::ssh;
+use crate::state::AppState;
+use crate::types::*;
+use tauri::State;
+
+#[tauri::command]
+pub async fn list_hosts(state: State<'_, AppState>) -> AppResult<Vec<HostEntry>> {
+    let mut out = match ssh::default_config_path() {
+        Some(p) if p.exists() => ssh::list_config_hosts(&p)?,
+        _ => vec![],
+    };
+    for s in state.store.list()? {
+        out.push(HostEntry { id: s.id, name: s.name, source: HostSource::Saved, target: s.target });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn resolve_host(target: ConnTarget) -> AppResult<HostDetails> {
+    ssh::resolve(&target).await
+}
+
+#[tauri::command]
+pub fn parse_ssh_command(cmdline: String) -> AppResult<ConnTarget> {
+    ssh::parse_ssh_command(&cmdline)
+}
+
+#[tauri::command]
+pub fn save_connection(state: State<'_, AppState>, conn: SavedConnection) -> AppResult<SavedConnection> {
+    state.store.save(conn)
+}
+
+#[tauri::command]
+pub fn delete_connection(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.store.delete(&id)
+}
+
+#[tauri::command]
+pub async fn test_connection(target: ConnTarget) -> AppResult<TestResult> {
+    ssh::test_connection(&target).await
+}
+
+#[tauri::command]
+pub async fn connect(state: State<'_, AppState>, target: ConnTarget, session: Option<String>) -> AppResult<String> {
+    let session = session.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "main".into());
+    state.tmux.connect(target, session).await
+}
+
+#[tauri::command]
+pub async fn disconnect(state: State<'_, AppState>, conn_id: String) -> AppResult<()> {
+    state.tmux.disconnect(&conn_id).await
+}
+
+#[tauri::command]
+pub async fn send_input(state: State<'_, AppState>, conn_id: String, pane_id: String, text: String, bracketed: bool, submit: bool) -> AppResult<()> {
+    state.tmux.send_input(&conn_id, &pane_id, &text, bracketed, submit).await
+}
+
+#[tauri::command]
+pub async fn send_raw(state: State<'_, AppState>, conn_id: String, pane_id: String, data: String) -> AppResult<()> {
+    state.tmux.send_raw(&conn_id, &pane_id, &data).await
+}
+
+#[tauri::command]
+pub async fn resize(state: State<'_, AppState>, conn_id: String, cols: u16, rows: u16) -> AppResult<()> {
+    state.tmux.resize(&conn_id, cols, rows).await
+}
+
+#[tauri::command]
+pub async fn tmux_action(state: State<'_, AppState>, conn_id: String, action: TmuxAction) -> AppResult<()> {
+    state.tmux.action(&conn_id, action).await
+}
+
+#[tauri::command]
+pub async fn request_restore(state: State<'_, AppState>, conn_id: String, pane_id: String) -> AppResult<()> {
+    state.tmux.request_restore(&conn_id, &pane_id).await
+}

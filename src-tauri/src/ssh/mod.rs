@@ -1,0 +1,123 @@
+//! SSH: host discovery, manual-command parsing, saved connections, connection test,
+//! and building the `ssh` process. Paneline ALWAYS runs the system `ssh` binary so
+//! that "works in my terminal" == "works in the app".
+//!
+//! OWNER: agent "ssh". Public signatures below are the contract; keep them.
+use crate::error::{AppError, AppResult};
+use crate::types::{ConnTarget, HostDetails, HostEntry, SavedConnection, TestResult};
+use std::path::{Path, PathBuf};
+
+pub mod config; // ~/.ssh/config host listing (+Include)
+pub mod parse; // "ssh -p 22 -i k user@host" -> ConnTarget (allowlisted flags)
+pub mod store; // saved connections JSON
+
+/// Path to the `ssh` executable (Windows: System32\OpenSSH\ssh.exe if present, else PATH).
+pub fn ssh_program() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(win) = std::env::var_os("WINDIR") {
+            let p = PathBuf::from(win).join("System32").join("OpenSSH").join("ssh.exe");
+            if p.exists() {
+                return p;
+            }
+        }
+        return PathBuf::from("ssh.exe");
+    }
+    #[cfg(not(windows))]
+    PathBuf::from("ssh")
+}
+
+/// Options Paneline adds to every ssh invocation. They must not change *whether* a
+/// host is reachable compared to the user's terminal (no auth/host-key changes).
+pub fn base_options() -> Vec<String> {
+    [
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=10",
+        "-o", "ServerAliveInterval=15",
+        "-o", "ServerAliveCountMax=3",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Destination arguments for a target, i.e. everything after `ssh <base_options>`
+/// and before `--`. Alias -> [alias]; Manual -> [-l user, -p port, -i id, -J jump, -o k=v..., host].
+pub fn target_args(target: &ConnTarget) -> AppResult<Vec<String>> {
+    match target {
+        ConnTarget::Alias { alias } => {
+            if alias.is_empty() || alias.starts_with('-') {
+                return Err(AppError::Invalid(format!("bad host alias: {alias:?}")));
+            }
+            Ok(vec![alias.clone()])
+        }
+        ConnTarget::Manual { host, user, port, identity_file, proxy_jump, options } => {
+            if host.is_empty() || host.starts_with('-') {
+                return Err(AppError::Invalid(format!("bad host: {host:?}")));
+            }
+            let mut a = Vec::new();
+            if let Some(u) = user { a.push("-l".into()); a.push(u.clone()); }
+            if let Some(p) = port { a.push("-p".into()); a.push(p.to_string()); }
+            if let Some(i) = identity_file { a.push("-i".into()); a.push(expand_tilde(i)); }
+            if let Some(j) = proxy_jump { a.push("-J".into()); a.push(j.clone()); }
+            for (k, v) in options {
+                parse::check_option(k)?;
+                a.push("-o".into());
+                a.push(format!("{k}={v}"));
+            }
+            a.push(host.clone());
+            Ok(a)
+        }
+    }
+}
+
+/// `ssh <base_options> [extra] <target_args> -- <remote_command>` as a tokio Command.
+/// stdin/stdout/stderr are NOT configured here; the caller decides.
+pub fn build_command(target: &ConnTarget, extra: &[&str], remote_command: &str) -> AppResult<tokio::process::Command> {
+    let mut cmd = tokio::process::Command::new(ssh_program());
+    cmd.args(base_options());
+    cmd.args(extra);
+    cmd.args(target_args(target)?);
+    cmd.arg("--").arg(remote_command);
+    cmd.kill_on_drop(true);
+    Ok(cmd)
+}
+
+pub fn expand_tilde(p: &str) -> String {
+    if let Some(rest) = p.strip_prefix("~/") {
+        if let Some(h) = dirs::home_dir() {
+            return h.join(rest).to_string_lossy().into_owned();
+        }
+    }
+    p.to_string()
+}
+
+/// Default ssh config path (~/.ssh/config, %USERPROFILE%\.ssh\config on Windows).
+pub fn default_config_path() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".ssh").join("config"))
+}
+
+/// Hosts from ~/.ssh/config (non-wildcard `Host` names, following `Include`).
+pub fn list_config_hosts(config_path: &Path) -> AppResult<Vec<HostEntry>> {
+    config::list_hosts(config_path)
+}
+
+/// Effective settings via `ssh -G <target_args>` (OpenSSH does all config resolution).
+pub async fn resolve(target: &ConnTarget) -> AppResult<HostDetails> {
+    let _ = target;
+    Err(AppError::Ssh("resolve: not implemented yet".into()))
+}
+
+/// Parse a pasted ssh command line into a target (allowlisted flags only).
+pub fn parse_ssh_command(cmdline: &str) -> AppResult<ConnTarget> {
+    parse::parse(cmdline)
+}
+
+/// One non-interactive round trip: reachability, latency, OS, tmux & claude versions.
+pub async fn test_connection(target: &ConnTarget) -> AppResult<TestResult> {
+    let _ = target;
+    Err(AppError::Ssh("test_connection: not implemented yet".into()))
+}
+
+pub use store::Store;
+pub type Saved = SavedConnection;

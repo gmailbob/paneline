@@ -1,0 +1,116 @@
+# Paneline — design
+
+Paneline is a desktop client (Tauri 2 + SvelteKit SPA + TypeScript) for **persistent remote
+terminals with lag-free typing**.
+
+- **Persistence** comes from tmux on the server. The app holds one long-lived
+  `ssh <target> -- tmux -C new-session -A -s <session>` process per connection and speaks
+  **tmux control mode** over its stdin/stdout. Closing the app or losing the network never
+  kills anything on the server; reconnecting re-attaches.
+- **Low lag** comes from a **local input line** (the composer). You type and edit locally;
+  Enter sends the whole line in one write. Raw mode passes individual keys through for
+  Ctrl-C, arrows, Tab, full-screen programs and menus.
+- Paneline runs the **system `ssh`** (never an SSH library): if `ssh <args>` works in the
+  user's terminal it works in the app, with the same error text when it doesn't.
+- Server requirements: `sshd` + `tmux` (3.x). Nothing else is installed on the server.
+
+Non-goals (for now): mosh-style prediction, remote file editing, Claude-specific modes,
+dark theme, mobile.
+
+## Layout
+
+```
+src-tauri/src/
+  lib.rs, state.rs, commands.rs, error.rs, types.rs   architect (shared contract)
+  ssh/   mod.rs config.rs parse.rs store.rs           agent "ssh"
+  tmux/  mod.rs protocol.rs (+ more files as needed)  agent "tmux"
+src/
+  lib/api.ts                                           architect (contract, mirrors types.rs)
+  lib/**  routes/**  (all other UI files)              agent "ui"
+```
+
+Rules for everyone:
+- Do not change `types.rs`, `api.ts`, `commands.rs`, `lib.rs`, `state.rs`, `error.rs` or the
+  public signatures in `ssh/mod.rs` / `tmux/mod.rs`. If the contract is wrong, say so in your
+  final report instead of changing it.
+- Do not edit files owned by another agent. Adding a dependency is fine (`cargo add` /
+  `npm install`), mention it in your report.
+- No listening sockets, no TCP servers. The Vite dev server is loopback-only (`127.0.0.1:1420`).
+- Light theme only.
+- Do not commit; the architect commits.
+
+## Backend contract
+
+Commands (`commands.rs`, invoked from `api.ts`): `list_hosts`, `resolve_host`,
+`parse_ssh_command`, `save_connection`, `delete_connection`, `test_connection`, `connect`,
+`disconnect`, `send_input`, `send_raw`, `resize`, `tmux_action`, `request_restore`.
+
+Events (backend → UI), payloads in `types.rs`:
+- `pl://state`   `{connId, status, message}` — connecting / connected / reconnecting / disconnected / error
+- `pl://layout`  `{connId, sessionName, windows[{id,index,name,active,panes[...]}]}` — full snapshot, sent on every change
+- `pl://restore` `{connId, paneId, dataB64, cursorX, cursorY, alternate}` — full redraw of a pane
+- `pl://output`  `{connId, paneId, dataB64}` — raw pane output bytes
+
+### ssh
+
+- `ssh_program()`, `base_options()` (`BatchMode=yes`, `ConnectTimeout=10`,
+  `ServerAliveInterval=15`, `ServerAliveCountMax=3`), `target_args()`, `build_command()`
+  are implemented in `ssh/mod.rs` and used by the tmux agent.
+- `config::list_hosts`: `Host` names from `~/.ssh/config` and `Include`d files (globs,
+  relative to `~/.ssh`), skipping patterns containing `*`, `?` or starting with `!`.
+  `Match` blocks are ignored for listing. Order as in the file, de-duplicated.
+- `resolve`: run `ssh -G <target_args>` and read `hostname`, `user`, `port`,
+  `identityfile` (all), `proxyjump`.
+- `parse::parse`: split like a shell (`shell-words`), accept an optional leading `ssh`,
+  flags `-p -i -l -J -o` (also attached forms like `-p2222`, `-oKey=Value`), `user@host`,
+  `host`, ignore `-t/-T/-A/-v/-4/-6/-C`. Reject anything else, a remote command, and `-o` keys not on the allowlist
+  (`Port, User, IdentityFile, IdentitiesOnly, ProxyJump, ServerAliveInterval,
+  ServerAliveCountMax, ConnectTimeout, StrictHostKeyChecking, UserKnownHostsFile,
+  HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
+  `LocalCommand`, `PermitLocalCommand`, `KnownHostsCommand`, `Match`.
+  If the result has only a host (no other flags) and that host is a ~/.ssh/config alias,
+  return `Alias`, else `Manual`.
+- `store::Store`: JSON array in `<app config dir>/connections.json`, atomic write
+  (temp file + rename).
+- `test_connection`: one `ssh` round trip with a remote script printing markers
+  (`uname -sm`, `/etc/os-release` PRETTY_NAME, `tmux -V`, `claude --version`), 20 s timeout;
+  `error` = ssh's stderr verbatim when it fails.
+
+### tmux (control mode)
+
+- Spawn: `ssh::build_command(target, &[], "tmux -C new-session -A -s <session>")` with
+  stdin/stdout/stderr piped. Verify empirically whether `-C` works without a TTY; if a TTY
+  is needed use `-tt` + `-CC` and handle the DCS wrapper (`ESC P1000p` … `ESC \`) and CRLF.
+  Validate `session` (letters, digits, `-`, `_`, `.`).
+- Protocol: replies are `%begin <ts> <num> <flags>` … `%end|%error <ts> <num> <flags>`, one per
+  command, in order. Notifications: `%output %<pane> <data>` (octal escapes `\ooo` for bytes
+  < 0x20 and `\\`), `%extended-output`, `%window-add`, `%window-close`, `%unlinked-window-*`,
+  `%window-renamed`, `%layout-change`, `%session-changed`, `%session-window-changed`,
+  `%window-pane-changed`, `%pane-mode-changed`, `%sessions-changed`, `%exit`, `%pause`,
+  `%continue`. Unknown lines are ignored.
+- Layout snapshot via `list-windows -F` and `list-panes -s -F` with a safe separator; emit
+  `pl://layout` after attach and whenever a window/pane/layout notification arrives (debounced).
+- Restore a pane: `capture-pane -p -e -N -t <pane> -S -2000` (and `-a` if `#{alternate_on}`),
+  `display -p -t <pane> '#{cursor_x} #{cursor_y} #{alternate_on}'`; emit `pl://restore`.
+  Lines from capture-pane are joined with `\r\n`.
+- Input: everything goes through `send-keys -t <pane> -H <hex bytes>`, chunked (≤ 1024
+  bytes per command). `send_input`: optional bracketed-paste wrapper, optional CR.
+  `send_raw`: bytes of the xterm data as-is.
+- Size: `refresh-client -C <cols>,<rows>` (tmux 3.x syntax; verify `x` vs `,`).
+- Reconnect: if the process exits and the user didn't disconnect, emit `reconnecting`, retry
+  with backoff 1, 2, 5, 10, 10 … s, re-attach, re-send the last size, re-emit layout and
+  restore every pane. `disconnect` sends `detach-client` (or kills ssh) and emits `disconnected`.
+- Flow control: `refresh-client -f pause-after=…` is optional; not required for v1.
+
+## UI
+
+- Left sidebar: Hosts (from ssh config + saved), "New connection" (form / paste-a-command
+  tab, Test button showing ssh's own error text), active connection with status dot.
+- Main: tab bar of tmux windows (+ new window), pane switcher when a window has several panes
+  (only the active pane is rendered in v1), xterm.js terminal (fit addon), reconnect banner.
+- Bottom: composer. Enter sends, Shift+Enter newline, local history (↑/↓ at the edges).
+  Single-line short text is sent as keys + CR; long or multi-line text as bracketed paste
+  when the pane has bracketed paste on (xterm `modes.bracketedPasteMode`), then CR.
+  Raw-mode toggle (Ctrl+`), auto-on while the pane is on the alternate screen; quick keys:
+  Esc, Ctrl-C, Tab, ↑, ↓, 1, 2, 3, ⏎.
+- Light, clean, native-feeling: system UI font for chrome, SF Mono/Menlo for terminal.
