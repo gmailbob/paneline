@@ -195,7 +195,7 @@ async fn paste_test(mgr: &Manager, rec: &Rec, alias: &str, id: &str, pane: &str)
 
 fn ssh_running(session: &str) -> bool {
     std::process::Command::new("pgrep")
-        .args(["-f", &format!("tmux -C new-session -A -s {session}'?$")])
+        .args(["-f", &format!("new-session -A -s {session}'?$")])
         .output()
         .map(|o| !o.stdout.is_empty())
         .unwrap_or(false)
@@ -321,7 +321,7 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
 
     println!("== reconnect (killing local ssh)");
     let from = rec.len();
-    let killed = std::process::Command::new("pkill").args(["-f", &format!("tmux -C new-session -A -s {session}'?$")]).status().map_err(|e| e.to_string())?;
+    let killed = std::process::Command::new("pkill").args(["-f", &format!("new-session -A -s {session}'?$")]).status().map_err(|e| e.to_string())?;
     if !killed.success() {
         return Err("pkill found no ssh process".into());
     }
@@ -370,7 +370,7 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
     let ci = rec.wait(from, "connected", Duration::from_secs(20), state_is("connected")).await?;
     wait_layout_and_restores(&rec, ci, "attach").await?;
     let from = rec.len();
-    remote(alias, &["tmux", "kill-session", "-t", &format!("={session}")])?;
+    remote(alias, &["tmux", "kill-session", "-t", &format!("'={session}'")])?;
     let di = rec.wait(from, "disconnected", Duration::from_secs(10), state_is("disconnected")).await?;
     println!("  ok: disconnected: {}", rec.get(di).1["message"]);
     if mgr.send_raw(&id, "%0", "x").await.is_ok() {
@@ -398,7 +398,7 @@ async fn main() {
     let session = args.get(2).cloned().unwrap_or_else(|| "paneline-probe".into());
     let result = run(&alias, &session).await;
     // Always leave the server clean (exact-match target; "no such session" is fine).
-    let _ = remote(&alias, &["tmux", "kill-session", "-t", &format!("={session}")]);
+    let _ = remote(&alias, &["tmux", "kill-session", "-t", &format!("'={session}'")]);
     let _ = remote(&alias, &["rm", "-f", PASTE_FILE]);
     match result {
         Ok(()) => println!("PROBE PASSED"),

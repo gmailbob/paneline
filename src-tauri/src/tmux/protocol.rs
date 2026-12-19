@@ -447,7 +447,10 @@ pub fn send_keys_commands(pane: &str, data: &[u8], chunk: usize) -> Vec<String> 
 /// Remote command for one connection. POSIX sh (wrapped in `sh -c` so the login shell
 /// doesn't matter). Prefers a user-installed tmux in ~/.local/bin, and fails with a clear
 /// message (on stderr, shown verbatim by the UI) when tmux is missing or older than 3.0,
-/// whose control mode lacks the commands and formats Paneline uses.
+/// whose control mode lacks the commands and formats Paneline uses. `-u` forces UTF-8
+/// output: without a UTF-8 locale tmux rewrites control characters (our `\x1f` field
+/// separator) and non-ASCII text as `_`. A missing locale is set to C.UTF-8 so programs in
+/// new panes get UTF-8 too (a GUI app's ssh sends no LANG).
 /// `session` must already be validated with `is_valid_session` (no quotes or spaces).
 pub fn attach_command(session: &str) -> String {
     format!(
@@ -455,7 +458,8 @@ pub fn attach_command(session: &str) -> String {
 v=$(tmux -V 2>/dev/null) || {{ echo \"Paneline: tmux is not installed on this host.\" >&2; exit 97; }}; \
 case \"$v\" in \"tmux 0.\"*|\"tmux 1.\"*|\"tmux 2.\"*) \
 echo \"Paneline: $v on this host is too old. Paneline needs tmux 3.0 or newer (tested with 3.6a).\" >&2; exit 98;; esac; \
-exec tmux -C new-session -A -s {session}'"
+[ -n \"$LC_ALL$LC_CTYPE$LANG\" ] || export LANG=C.UTF-8; \
+exec tmux -u -C new-session -A -s {session}'"
     )
 }
 
@@ -543,7 +547,7 @@ mod tests {
     #[test]
     fn attach_command_shape() {
         let c = attach_command("main");
-        assert!(c.starts_with("sh -c '") && c.ends_with("exec tmux -C new-session -A -s main'"));
+        assert!(c.starts_with("sh -c '") && c.ends_with("exec tmux -u -C new-session -A -s main'"));
         assert_eq!(c.matches('\'').count(), 2, "only the outer single quotes");
         assert!(c.contains("tmux 1.") && c.contains("$HOME/.local/bin"));
     }
