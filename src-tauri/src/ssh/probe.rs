@@ -10,6 +10,8 @@ pub const TEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// single quotes or `!` inside. One `PL_*=` marker per fact; absent facts print nothing.
 pub const TEST_SCRIPT: &str = concat!(
     "sh -c '",
+    // Same PATH order as the attach command, plus Builder Toolbox (added only by interactive rc files).
+    "PATH=\"$HOME/.local/bin:$HOME/.toolbox/bin:$PATH\"; ",
     "echo PL_OK; ",
     "echo \"PL_OS=$(uname -sm 2>/dev/null)\"; ",
     "if [ -r /etc/os-release ]; then v=$(sed -n \"s/^PRETTY_NAME=//p\" /etc/os-release 2>/dev/null | head -n 1); ",
@@ -17,7 +19,11 @@ pub const TEST_SCRIPT: &str = concat!(
     "v=$(sw_vers -productVersion 2>/dev/null) && [ -n \"$v\" ] && echo \"PL_MACOS=$v\"; ",
     "v=$(tmux -V 2>/dev/null) && [ -n \"$v\" ] && echo \"PL_TMUX=$v\"; ",
     "c=$(command -v claude 2>/dev/null); ",
-    "for f in \"$HOME/.local/bin/claude\" \"$HOME/.claude/local/claude\"; do [ -z \"$c\" ] && [ -x \"$f\" ] && c=$f; done; ",
+    "for f in \"$HOME/.claude/local/claude\" /usr/local/bin/claude; do [ -z \"$c\" ] && [ -x \"$f\" ] && c=$f; done; ",
+    // Last resort: ask the user's interactive shell (its rc files may add other dirs to PATH).
+    "if [ -z \"$c\" ] && [ -n \"$SHELL\" ] && command -v timeout >/dev/null 2>&1; then ",
+    "c=$(timeout 5 \"$SHELL\" -ic \"command -v claude\" </dev/null 2>/dev/null | tail -n 1); ",
+    "case \"$c\" in /*) ;; *) c= ;; esac; fi; ",
     "[ -n \"$c\" ] && v=$(\"$c\" --version 2>/dev/null | head -n 1) && [ -n \"$v\" ] && echo \"PL_CLAUDE=$v\"; ",
     "exit 0'",
 );
