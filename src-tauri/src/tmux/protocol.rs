@@ -453,14 +453,41 @@ pub fn send_keys_commands(pane: &str, data: &[u8], chunk: usize) -> Vec<String> 
 /// new panes get UTF-8 too (a GUI app's ssh sends no LANG).
 /// `session` must already be validated with `is_valid_session` (no quotes or spaces).
 pub fn attach_command(session: &str) -> String {
+    remote_tmux(&format!("exec tmux -u -C new-session -A -s {session}"))
+}
+
+/// `sh -c '<preamble>; <body>'` where the preamble puts ~/.local/bin first on PATH, fails
+/// clearly when tmux is missing (exit 97) or older than 3.0 (exit 98), and sets a UTF-8
+/// locale when none is set. `body` must not contain single quotes.
+pub fn remote_tmux(body: &str) -> String {
+    debug_assert!(!body.contains('\''));
     format!(
         "sh -c 'PATH=\"$HOME/.local/bin:$PATH\"; \
 v=$(tmux -V 2>/dev/null) || {{ echo \"Paneline: tmux is not installed on this host.\" >&2; exit 97; }}; \
 case \"$v\" in \"tmux 0.\"*|\"tmux 1.\"*|\"tmux 2.\"*) \
 echo \"Paneline: $v on this host is too old. Paneline needs tmux 3.0 or newer (tested with 3.6a).\" >&2; exit 98;; esac; \
 [ -n \"$LC_ALL$LC_CTYPE$LANG\" ] || export LANG=C.UTF-8; \
-exec tmux -u -C new-session -A -s {session}'"
+{body}'"
     )
+}
+
+/// `list-sessions` format: fields separated by 0x1f (needs `tmux -u`, see attach_command).
+pub fn sessions_format() -> &'static str {
+    "#{session_name}\x1f#{session_windows}\x1f#{session_attached}\x1f#{session_created}\x1f#{session_activity}"
+}
+
+pub fn parse_session_line(line: &str) -> Option<crate::types::SessionInfo> {
+    let f: Vec<&str> = line.trim_end_matches('\r').split('\x1f').collect();
+    if f.len() != 5 || f[0].is_empty() {
+        return None;
+    }
+    Some(crate::types::SessionInfo {
+        name: f[0].to_string(),
+        windows: f[1].parse().ok()?,
+        attached: f[2].parse().ok()?,
+        created: f[3].parse().ok()?,
+        activity: f[4].parse().ok()?,
+    })
 }
 
 pub fn is_pane_id(s: &str) -> bool {
@@ -543,6 +570,14 @@ pub fn input_bytes(text: &str, bracketed: bool, submit: bool) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_lines() {
+        let s = parse_session_line("paneline\x1f2\x1f1\x1f1797654725\x1f1797654800").unwrap();
+        assert_eq!((s.name.as_str(), s.windows, s.attached, s.created), ("paneline", 2, 1, 1797654725));
+        assert!(parse_session_line("garbage").is_none());
+        assert!(parse_session_line("x_2_1_3_4").is_none(), "separator rewritten as _ must not parse");
+    }
 
     #[test]
     fn attach_command_shape() {

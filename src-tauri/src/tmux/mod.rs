@@ -14,7 +14,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 mod client;
+pub mod sessions; // list / kill sessions over a one-off ssh call
 pub mod protocol; // control-mode line parser (%begin/%end/%error, %output, notifications)
+
+/// Session name used when the user doesn't pick one.
+pub const DEFAULT_SESSION: &str = "paneline";
 
 /// Bytes of pasted text per `set-buffer` command (each byte may become 4 characters).
 const PASTE_CHUNK: usize = 4096;

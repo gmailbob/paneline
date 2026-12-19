@@ -23,23 +23,37 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
 
 1. Pick a host on the left: hosts come from `~/.ssh/config` (including `Include` files), plus
    connections you saved with **New connection** (a form, or paste an `ssh …` command).
+   Hosts you don't use as shells (git-only servers, for example) can be hidden from the row's
+   hover button or right-click menu; they move to a collapsed **Hidden** group.
 2. **Test** shows latency, OS, tmux and Claude Code versions, or ssh's own error text.
-3. **Connect** attaches to (or creates) the tmux session, `main` by default.
+3. **Connect** attaches to (or creates) the tmux session, `paneline` by default. The
+   **Sessions** list under it shows every tmux session on the host, to attach to or end one.
+   It loads by itself only for hosts that have worked before; otherwise click **Load sessions**,
+   so just selecting a host never runs ssh against it.
 4. Type in the input line at the bottom:
    - **Enter** sends, **Shift+Enter** adds a new line, **↑/↓** walk your local history.
    - Short single-line text is typed as keys followed by Enter. Long or multi-line text is
      delivered as a paste (tmux adds bracketed-paste markers only if the program wants them),
      so a multi-line prompt to Claude Code arrives as one message.
 5. **Raw mode** (`Ctrl+\``) sends every key straight to the remote: for Ctrl-C, Tab completion,
-   arrow keys and full-screen programs. It switches on by itself while a pane is on the
+   arrow keys and full-screen programs. While it's on, the input line is replaced by a slim
+   bar so it's clear where typing goes. It switches on by itself while a pane is on the
    alternate screen (vim, less, htop) and off again when it leaves.
-6. The quick keys (Esc, ^C, Tab, ↑, ↓, 1, 2, 3, ⏎) answer menus such as Claude Code's
-   permission prompts without leaving the input line.
+6. The quick keys (Esc, ^C, Tab, ↑ ↓ ← →, ⌫ delete, ⌦ forward delete, 1, 2, 3, ⏎) answer
+   menus such as Claude Code's permission prompts and edit the remote line without leaving
+   the input line.
 
-Shortcuts: `Cmd+T` new window, `Cmd+1…9` select window, `Cmd+K` focus the input line.
+Shortcuts: `Cmd+T` new window, `Cmd+1…9` select window, `Cmd+K` focus the input line (also
+leaves raw mode).
 
 If the connection drops, Paneline reconnects by itself (1, 2, 5, 10 s backoff), re-attaches and
 redraws every pane.
+
+## Where Paneline keeps things
+
+Everything stays on your Mac, in `~/Library/Application Support/dev.bobchou.paneline/`:
+`connections.json` (saved connections) and `settings.json` (hidden hosts, hosts that worked).
+Paneline writes nothing on the servers; tmux sessions are the only thing it leaves running.
 
 ## How it works
 

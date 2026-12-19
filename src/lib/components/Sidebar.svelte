@@ -1,12 +1,17 @@
 <script lang="ts">
+  import type { HostEntry } from "$lib/api";
   import { app } from "$lib/stores/app.svelte";
   import StatusDot from "./StatusDot.svelte";
   import ConfirmButton from "./ConfirmButton.svelte";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
+  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
 
   let { onnew }: { onnew: () => void } = $props();
 
-  const configHosts = $derived(app.hosts.filter((h) => h.source === "sshConfig"));
-  const savedHosts = $derived(app.hosts.filter((h) => h.source === "saved"));
+  const visibleHosts = $derived(app.hosts.filter((h) => !app.isHidden(h.id)));
+  const hiddenHosts = $derived(app.hosts.filter((h) => app.isHidden(h.id)));
+  const configHosts = $derived(visibleHosts.filter((h) => h.source === "sshConfig"));
+  const savedHosts = $derived(visibleHosts.filter((h) => h.source === "saved"));
   const selectedHostId = $derived(app.view.kind === "host" ? app.view.hostId : null);
   const shownUid = $derived(app.view.kind === "conn" ? app.view.uid : null);
 
@@ -17,12 +22,119 @@
     else app.focusComposer();
   }
 
+  // ---- right-click menu on host rows ----
+  let menu = $state<{ x: number; y: number; host: HostEntry; row: HTMLElement } | null>(null);
+  let deleteTarget = $state<HostEntry | null>(null);
+  let deleteOpen = $state(false);
+
+  function openMenu(e: MouseEvent, host: HostEntry) {
+    e.preventDefault();
+    const row = e.currentTarget as HTMLElement;
+    let { clientX: x, clientY: y } = e;
+    if (x === 0 && y === 0) {
+      // Context-menu key / Shift+F10: no pointer position.
+      const r = row.getBoundingClientRect();
+      x = r.left + 24;
+      y = r.bottom;
+    }
+    menu = { x, y, host, row };
+  }
+
+  function closeMenu(restoreFocus: boolean) {
+    const row = menu?.row;
+    menu = null;
+    if (restoreFocus) row?.focus();
+  }
+
+  function menuItems(h: HostEntry): MenuItem[] {
+    const hidden = app.isHidden(h.id);
+    const items: MenuItem[] = [
+      { label: hidden ? "Unhide host" : "Hide host", onselect: () => void app.setHidden(h.id, !hidden) },
+    ];
+    if (h.source === "saved")
+      items.push({
+        label: "Delete connection…",
+        destructive: true,
+        onselect: () => {
+          deleteTarget = h;
+          deleteOpen = true;
+        },
+      });
+    return items;
+  }
+
+  function selectHost(h: HostEntry) {
+    app.view = { kind: "host", hostId: h.id };
+  }
+
   function describe(h: (typeof app.hosts)[number]): string {
     const t = h.target;
     if (t.kind === "alias") return t.alias;
     return `${t.user ? t.user + "@" : ""}${t.host}${t.port ? ":" + t.port : ""}`;
   }
 </script>
+
+{#snippet hostRow(h: HostEntry, hidden: boolean)}
+  <li>
+    <div
+      class="item"
+      class:selected={selectedHostId === h.id}
+      class:dimmed={hidden}
+      role="button"
+      tabindex="0"
+      title={h.source === "saved" ? `${h.name} — ${describe(h)}` : h.name}
+      onclick={() => selectHost(h)}
+      oncontextmenu={(e) => openMenu(e, h)}
+      onkeydown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectHost(h);
+        }
+      }}
+    >
+      {#if h.source === "saved"}
+        <span class="badge saved" aria-hidden="true">★</span>
+      {:else}
+        <span class="badge ssh" aria-hidden="true">&gt;_</span>
+      {/if}
+      <span class="name">{h.name}</span>
+      {#if hidden}
+        <button
+          type="button"
+          class="text-btn hover-only"
+          title="Show this host in the list again"
+          onclick={(e) => {
+            e.stopPropagation();
+            void app.setHidden(h.id, false);
+          }}>Unhide</button
+        >
+      {:else}
+        <button
+          type="button"
+          class="icon-btn hover-only"
+          title="Hide host (it moves to “Hidden” at the bottom)"
+          aria-label={`Hide ${h.name}`}
+          onclick={(e) => {
+            e.stopPropagation();
+            void app.setHidden(h.id, true);
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M1.75 8s2.3-4.25 6.25-4.25S14.25 8 14.25 8 11.95 12.25 8 12.25 1.75 8 1.75 8z" />
+            <circle cx="8" cy="8" r="1.9" />
+            <path d="M2.5 13.5l11-11" />
+          </svg>
+        </button>
+      {/if}
+      {#if h.source === "saved"}
+        <ConfirmButton class="hover-only" title="Delete saved connection" confirmLabel="Delete" onconfirm={() => app.deleteHost(h.id)}
+          >✕</ConfirmButton
+        >
+      {/if}
+    </div>
+  </li>
+{/snippet}
 
 <aside class="sidebar">
   <header class="brand">
@@ -87,48 +199,35 @@
       {#if configHosts.length > 0}
         <h3>~/.ssh/config</h3>
         <ul>
-          {#each configHosts as h (h.id)}
-            <li>
-              <button
-                type="button"
-                class="item"
-                class:selected={selectedHostId === h.id}
-                title={h.name}
-                onclick={() => (app.view = { kind: "host", hostId: h.id })}
-              >
-                <span class="glyph" aria-hidden="true">›_</span>
-                <span class="name">{h.name}</span>
-              </button>
-            </li>
-          {/each}
+          {#each configHosts as h (h.id)}{@render hostRow(h, false)}{/each}
         </ul>
       {/if}
 
       {#if savedHosts.length > 0}
         <h3>Saved</h3>
         <ul>
-          {#each savedHosts as h (h.id)}
-            <li>
-              <div
-                class="item"
-                class:selected={selectedHostId === h.id}
-                role="button"
-                tabindex="0"
-                title={`${h.name} — ${describe(h)}`}
-                onclick={() => (app.view = { kind: "host", hostId: h.id })}
-                onkeydown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") app.view = { kind: "host", hostId: h.id };
-                }}
-              >
-                <span class="glyph saved" aria-hidden="true">★</span>
-                <span class="name">{h.name}</span>
-                <ConfirmButton class="hover-only" title="Delete saved connection" confirmLabel="Delete" onconfirm={() => app.deleteHost(h.id)}
-                  >✕</ConfirmButton
-                >
-              </div>
-            </li>
-          {/each}
+          {#each savedHosts as h (h.id)}{@render hostRow(h, false)}{/each}
         </ul>
+      {/if}
+
+      {#if hiddenHosts.length > 0}
+        <button
+          type="button"
+          class="group-toggle"
+          aria-expanded={app.hiddenOpen}
+          title={app.hiddenOpen ? "Collapse hidden hosts" : "Show hidden hosts"}
+          onclick={() => (app.hiddenOpen = !app.hiddenOpen)}
+        >
+          <svg class="chev" class:open={app.hiddenOpen} width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          Hidden ({hiddenHosts.length})
+        </button>
+        {#if app.hiddenOpen}
+          <ul class="hidden-list">
+            {#each hiddenHosts as h (h.id)}{@render hostRow(h, true)}{/each}
+          </ul>
+        {/if}
       {/if}
 
       {#if app.hostsLoaded && app.hosts.length === 0 && !app.hostsError}
@@ -141,6 +240,19 @@
     <button type="button" class="btn new" onclick={onnew}>New connection</button>
   </footer>
 </aside>
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.host)} onclose={closeMenu} />
+{/if}
+
+<ConfirmDialog
+  bind:open={deleteOpen}
+  title={`Delete “${deleteTarget?.name ?? ""}”?`}
+  message="The saved connection is removed from Paneline. Nothing changes on the host, and its tmux sessions keep running."
+  confirmLabel="Delete"
+  destructive
+  onconfirm={() => deleteTarget && app.deleteHost(deleteTarget.id)}
+/>
 
 <style>
   .sidebar {
@@ -247,22 +359,38 @@
     font-family: var(--mono);
     font-size: 11px;
   }
-  .glyph {
-    width: 16px;
+  /* Host-kind badges: same box, different glyph and colour. */
+  .badge {
     flex: none;
-    text-align: center;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 16px;
+    border: 1px solid;
+    border-radius: 4px;
     font-family: var(--mono);
-    font-size: 10px;
-    color: var(--text-3);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.02em;
   }
-  .glyph.saved {
+  .badge.ssh {
+    border-color: #c3c7cf;
+    background: var(--surface);
+    color: #3f4552;
+    font-size: 9.5px;
+  }
+  .badge.saved {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    background: color-mix(in srgb, var(--accent) 8%, white);
     color: var(--accent);
+    font-family: var(--font);
     font-size: 11px;
   }
   .item :global(.hover-only) {
     visibility: hidden;
   }
   .item:hover :global(.hover-only),
+  .item:focus-within :global(.hover-only),
   .item.selected :global(.hover-only),
   .item :global(.hover-only.armed),
   .item :global(.hover-only:focus-visible) {
@@ -290,6 +418,64 @@
   .icon-btn:hover {
     background: var(--grey-200);
     color: var(--text-1);
+  }
+  .icon-btn svg {
+    display: block;
+    margin: auto;
+  }
+  .text-btn {
+    flex: none;
+    height: 20px;
+    padding: 0 6px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: default;
+  }
+  .text-btn:hover {
+    background: var(--accent-soft);
+  }
+  .text-btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
+  .item.dimmed .badge,
+  .item.dimmed .name {
+    opacity: 0.5;
+  }
+  .group-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    margin: 10px 0 2px;
+    padding: 3px 8px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 500;
+    text-align: left;
+    cursor: default;
+  }
+  .group-toggle:hover {
+    color: var(--text-2);
+    background: var(--grey-150);
+  }
+  .group-toggle:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+  .chev {
+    flex: none;
+    transition: transform 120ms ease;
+  }
+  .chev.open {
+    transform: rotate(90deg);
   }
   .icon-btn.add {
     font-size: 16px;

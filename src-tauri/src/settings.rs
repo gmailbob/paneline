@@ -1,0 +1,90 @@
+//! Small per-Mac app settings in <app config dir>/settings.json
+//! (~/Library/Application Support/dev.bobchou.paneline/settings.json on macOS).
+use crate::error::AppResult;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// Host ids (`HostEntry.id`) hidden from the main host list.
+    pub hidden_hosts: Vec<String>,
+    /// Host ids that have connected or answered a session listing at least once; only these
+    /// get an automatic session listing when opened.
+    pub working_hosts: Vec<String>,
+}
+
+pub struct SettingsStore {
+    path: PathBuf,
+    lock: Mutex<()>,
+}
+
+impl SettingsStore {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, lock: Mutex::new(()) }
+    }
+
+    pub fn get(&self) -> AppResult<Settings> {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.read()
+    }
+
+    fn read(&self) -> AppResult<Settings> {
+        match std::fs::read(&self.path) {
+            Ok(b) if !b.iter().all(u8::is_ascii_whitespace) => Ok(serde_json::from_slice(&b)?),
+            Ok(_) => Ok(Settings::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Read-modify-write with an atomic replace (temp file + rename).
+    pub fn update(&self, f: impl FnOnce(&mut Settings)) -> AppResult<Settings> {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = self.read()?;
+        f(&mut s);
+        let tmp = self.path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&s)?)?;
+        std::fs::rename(&tmp, &self.path)?;
+        Ok(s)
+    }
+}
+
+fn set_member(list: &mut Vec<String>, id: &str, present: bool) {
+    list.retain(|x| x != id);
+    if present {
+        list.push(id.to_string());
+    }
+}
+
+pub fn set_hidden(s: &mut Settings, id: &str, hidden: bool) {
+    set_member(&mut s.hidden_hosts, id, hidden);
+}
+
+pub fn mark_working(s: &mut Settings, id: &str) {
+    if !s.working_hosts.iter().any(|x| x == id) {
+        s.working_hosts.push(id.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let dir = std::env::temp_dir().join(format!("pl-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = SettingsStore::new(dir.join("settings.json"));
+        assert!(st.get().unwrap().hidden_hosts.is_empty());
+        st.update(|s| set_hidden(s, "cfg:git.example.com", true)).unwrap();
+        st.update(|s| { set_hidden(s, "cfg:git.example.com", true); mark_working(s, "cfg:c8gn"); mark_working(s, "cfg:c8gn"); }).unwrap();
+        let s = st.get().unwrap();
+        assert_eq!(s.hidden_hosts, vec!["cfg:git.example.com"]);
+        assert_eq!(s.working_hosts, vec!["cfg:c8gn"]);
+        st.update(|s| set_hidden(s, "cfg:git.example.com", false)).unwrap();
+        assert!(st.get().unwrap().hidden_hosts.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

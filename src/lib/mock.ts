@@ -1,7 +1,8 @@
 // Browser-only mock backend for `npm run dev` outside Tauri. Never loaded inside the app
 // (see backend.ts). It imitates the Rust side closely enough to exercise every UI path:
 // two hosts, a session with two windows (one split, one pane on the alternate screen),
-// echoing input, a failing Test, window actions and resizes.
+// echoing input, a failing Test, window actions and resizes, and a tmux session list per host
+// (list / attach / kill).
 //
 // `?mockView=<name>` (see MOCK_VIEWS / runScenario below) puts the UI into one specific state so
 // every screen can be screenshotted with headless Chrome, which can't click.
@@ -15,6 +16,8 @@ import type {
   PaneInfo,
   RestoreEvent,
   SavedConnection,
+  SessionInfo,
+  Settings,
   StateEvent,
   TestResult,
   TmuxAction,
@@ -39,6 +42,7 @@ interface MockWindow {
 }
 interface MockConn {
   id: string;
+  host: string;
   session: string;
   windows: MockWindow[];
   active: number;
@@ -82,6 +86,18 @@ export const MOCK_VIEWS = [
   "sessionEnded",
   "notice",
   "multiConn",
+  "sessions",
+  "sessionsEmpty",
+  "sessionsError",
+  "sessionsKill",
+  "raw",
+  "rawOff",
+  "hiddenGroup",
+  "hostMenu",
+  "gitHost",
+  "gitHostDetails",
+  "gitConnect",
+  "notLoaded",
 ] as const;
 export type MockView = (typeof MOCK_VIEWS)[number];
 
@@ -105,6 +121,27 @@ const RESOLVE_ERROR = [
   "/Users/bob/.ssh/config line 14: Bad configuration option: identityfle",
   "/Users/bob/.ssh/config: terminating, 1 bad configuration options",
 ].join("\n");
+const SESSIONS_ERROR = [
+  "Warning: Permanently added 'devbox.corp.example.com' (ED25519) to the list of known hosts.",
+  "error connecting to /tmp/tmux-1000/default (Permission denied)",
+].join("\n");
+// A git-only server (gitolite / GitHub Enterprise style) that rejects every command and echoes
+// Paneline's remote script back. Built like the real scripts (protocol.rs, probe.rs).
+const GIT_HOST = "git.example.com";
+const GIT_HIDDEN = "github.example.com";
+const PREAMBLE =
+  'PATH="$HOME/.local/bin:$PATH"; v=$(tmux -V 2>/dev/null) || { echo "Paneline: tmux is not installed on this host." >&2; exit 97; }; ' +
+  'case "$v" in "tmux 0."*|"tmux 1."*|"tmux 2."*) echo "Paneline: $v on this host is too old. Paneline needs tmux 3.0 or newer (tested with 3.6a)." >&2; exit 98;; esac; ' +
+  '[ -n "$LC_ALL$LC_CTYPE$LANG" ] || export LANG=C.UTF-8; ';
+const LIST_SCRIPT =
+  `sh -c '${PREAMBLE}out=$(tmux -u list-sessions -F "#{session_name}\x1f#{session_windows}\x1f#{session_attached}\x1f#{session_created}\x1f#{session_activity}" 2>&1) && printf "%s\\n" "$out" || ` +
+  `case "$out" in *"no server running"*|*"error connecting"*) echo PL_NO_SERVER;; *) echo "$out" >&2; exit 1;; esac'`;
+const ATTACH_SCRIPT = `sh -c '${PREAMBLE}exec tmux -u -C new-session -A -s paneline'`;
+const TEST_SCRIPT =
+  "sh -c 'echo PL_OK; echo \"PL_OS=$(uname -sm 2>/dev/null)\"; if [ -r /etc/os-release ]; then v=$(sed -n \"s/^PRETTY_NAME=//p\" /etc/os-release 2>/dev/null | head -n 1); " +
+  "[ -n \"$v\" ] && echo \"PL_PRETTY=$v\"; fi; v=$(tmux -V 2>/dev/null) && [ -n \"$v\" ] && echo \"PL_TMUX=$v\"; exit 0'";
+const gitRefusal = (script: string) =>
+  `Invalid user (bob) attempting to run '${script}' instead of a permitted command`;
 const RECONNECT_MESSAGE =
   "Connection to devbox.corp.example.com closed by remote host.\nclient_loop: send disconnect: Broken pipe";
 
@@ -124,14 +161,19 @@ export function createMockBackend(): { api: Api; events: Events } {
 
   const view = currentView();
   const alias = (name: string): HostEntry => ({ id: `ssh:${name}`, name, source: "sshConfig", target: { kind: "alias", alias: name } });
+  const gitHosts = [alias(GIT_HOST), alias(GIT_HIDDEN)];
   const sshConfigHosts: HostEntry[] =
     view === "noHosts"
       ? []
       : view === "longNames"
-        ? [alias("devbox"), alias(LONG_HOST), alias("gpu-box")]
+        ? [alias("devbox"), alias(LONG_HOST), alias("gpu-box"), ...gitHosts]
         : view === "resolveError"
-          ? [alias("devbox"), alias("broken")]
-          : [alias("devbox")];
+          ? [alias("devbox"), alias("broken"), ...gitHosts]
+          : [alias("devbox"), ...gitHosts];
+  // Per-Mac settings (settings.json): one git host hidden, only devbox known to work.
+  let settings: Settings = { hiddenHosts: [`ssh:${GIT_HIDDEN}`], workingHosts: ["ssh:devbox"] };
+  const copySettings = (): Settings => ({ hiddenHosts: [...settings.hiddenHosts], workingHosts: [...settings.workingHosts] });
+  const isGit = (t: ConnTarget) => t.kind === "alias" && (t.alias === GIT_HOST || t.alias === GIT_HIDDEN);
   let saved: SavedConnection[] = view === "noHosts" ? [] : [
     {
       id: "saved-1",
@@ -165,6 +207,21 @@ export function createMockBackend(): { api: Api; events: Events } {
       : []),
   ];
   const conns = new Map<string, MockConn>();
+  // tmux sessions per host name; `others` = clients attached from outside Paneline.
+  type MockSession = { name: string; windows: number; others: number; created: number; activity: number };
+  const t0 = Math.floor(Date.now() / 1000);
+  const hostSessions = new Map<string, MockSession[]>([
+    [
+      "devbox",
+      view === "sessionsEmpty"
+        ? []
+        : [
+            { name: "paneline", windows: 2, others: 0, created: t0 - 3 * 86400 - 3600, activity: t0 - 2 * 60 },
+            { name: "work", windows: 4, others: 1, created: t0 - 9 * 86400, activity: t0 - 3 * 3600 },
+            { name: "claude-refactor", windows: 1, others: 0, created: t0 - 26 * 3600, activity: t0 - 50 * 60 },
+          ],
+    ],
+  ]);
   let seq = 1;
   let paneSeq = 1;
   let winSeq = 1;
@@ -283,6 +340,7 @@ export function createMockBackend(): { api: Api; events: Events } {
   }
 
   const targetName = (t: ConnTarget) => (t.kind === "alias" ? t.alias : t.host);
+  const connsOf = (host: string, session: string) => [...conns.values()].filter((c) => c.host === host && c.session === session);
 
   const api: Api = {
     listHosts: async () => [
@@ -292,13 +350,20 @@ export function createMockBackend(): { api: Api; events: Events } {
     resolveHost: async (target: ConnTarget): Promise<HostDetails> => {
       await delay(120);
       if (target.kind === "alias" && target.alias === "broken") throw RESOLVE_ERROR;
+      if (isGit(target) && target.kind === "alias")
+        return { hostname: target.alias, user: "git", port: 22, identityFiles: ["~/.ssh/id_ed25519"], proxyJump: null };
       if (target.kind === "alias")
-        return { hostname: "devbox.corp.example.com", user: "bob", port: 22, identityFiles: ["~/.ssh/id_ed25519"], proxyJump: null };
+        // No IdentityFile in the config and no default key file on disk: ssh-agent only.
+        return { hostname: "devbox.corp.example.com", user: "bob", port: 22, identityFiles: [], proxyJump: null };
       return {
         hostname: target.host,
         user: target.user ?? "bob",
         port: target.port ?? 22,
-        identityFiles: target.identityFile ? [target.identityFile] : ["~/.ssh/id_ed25519", "~/.ssh/id_rsa"],
+        identityFiles: target.identityFile
+          ? target.port === 5022
+            ? [target.identityFile, "~/.ssh/id_ed25519", "~/.ssh/id_rsa", "~/.ssh/id_ecdsa"]
+            : [target.identityFile, "~/.ssh/id_rsa"]
+          : ["~/.ssh/id_ed25519"],
         proxyJump: target.proxyJump,
       };
     },
@@ -335,6 +400,8 @@ export function createMockBackend(): { api: Api; events: Events } {
     },
     testConnection: async (target: ConnTarget): Promise<TestResult> => {
       await delay(700);
+      if (isGit(target))
+        return { ok: false, latencyMs: null, os: null, tmuxVersion: null, claudeVersion: null, error: gitRefusal(TEST_SCRIPT) };
       if (target.kind === "alias" && target.alias === "devbox")
         return { ok: true, latencyMs: 38, os: "Linux x86_64 · Ubuntu 24.04.1 LTS", tmuxVersion: "tmux 3.4", claudeVersion: "2.1.3 (Claude Code)", error: null };
       return {
@@ -348,6 +415,48 @@ export function createMockBackend(): { api: Api; events: Events } {
             ? SSH_ERROR
             : `ssh: Could not resolve hostname ${targetName(target)}: nodename nor servname provided, or not known`,
       };
+    },
+    listSessions: async (target: ConnTarget): Promise<SessionInfo[]> => {
+      await delay(350);
+      const name = targetName(target);
+      if (view === "sessionsError" && name === "devbox") throw SESSIONS_ERROR;
+      if (target.kind === "manual" && target.proxyJump) throw SSH_ERROR;
+      if (name === "broken") throw RESOLVE_ERROR;
+      if (isGit(target)) throw gitRefusal(LIST_SCRIPT);
+      return (hostSessions.get(name) ?? []).map((x) => {
+        const live = connsOf(name, x.name);
+        return {
+          name: x.name,
+          windows: live[0]?.windows.length ?? x.windows,
+          attached: x.others + live.length,
+          created: x.created,
+          activity: live.length ? Math.floor(Date.now() / 1000) - 5 : x.activity,
+        };
+      });
+    },
+    getSettings: async () => copySettings(),
+    setHostHidden: async (id: string, hidden: boolean) => {
+      await delay(40);
+      const rest = settings.hiddenHosts.filter((x) => x !== id);
+      settings = { ...settings, hiddenHosts: hidden ? [...rest, id] : rest };
+      return copySettings();
+    },
+    markHostWorking: async (id: string) => {
+      await delay(40);
+      if (!settings.workingHosts.includes(id)) settings = { ...settings, workingHosts: [...settings.workingHosts, id] };
+      return copySettings();
+    },
+    killSession: async (target: ConnTarget, session: string) => {
+      await delay(250);
+      const name = targetName(target);
+      const list = hostSessions.get(name) ?? [];
+      if (!list.some((x) => x.name === session)) throw `can't find session: ${session}`;
+      hostSessions.set(name, list.filter((x) => x.name !== session));
+      // Like the backend: tmux sends a bare %exit to attached clients, which ends in "disconnected".
+      for (const c of connsOf(name, session)) {
+        conns.delete(c.id);
+        emitState(c.id, "disconnected", "tmux exited: session killed");
+      }
     },
     connect: async (target: ConnTarget, session?: string) => {
       const id = `mock-${seq++}`;
@@ -363,11 +472,24 @@ export function createMockBackend(): { api: Api; events: Events } {
         const names = ["build", "logs", "claude", "htop", "deploy-staging-eu-west-1-canary", "psql", "notes", "k9s", "tests", "docs", "scratch", "ssh-tunnel", "release-notes-2026.12", "cargo watch"];
         for (const n of names) windows.push({ id: `@${winSeq++}`, name: n, panes: [newPane(n.split(" ")[0])], activePane: 0 });
       }
-      const c: MockConn = { id, session: session ?? "main", windows, active: 0, cols: 120, rows: 36 };
+      const c: MockConn = { id, host: name, session: session ?? "paneline", windows, active: 0, cols: 120, rows: 36 };
+      const list = hostSessions.get(name) ?? [];
+      if (!list.some((x) => x.name === c.session)) {
+        const now = Math.floor(Date.now() / 1000);
+        list.push({ name: c.session, windows: windows.length, others: 0, created: now, activity: now });
+      }
+      hostSessions.set(name, list);
       if (c.windows[1]) c.windows[1].panes[1].alternate = true;
       conns.set(id, c);
       setTimeout(() => emitState(id, "connecting"), 0);
       if (view === "connecting" || (view === "multiConn" && name === "devbox" && session === "work")) return id;
+      if (isGit(target)) {
+        setTimeout(() => {
+          conns.delete(id);
+          emitState(id, "error", gitRefusal(ATTACH_SCRIPT));
+        }, 400);
+        return id;
+      }
       if (view === "error" || (view === "multiConn" && name !== "devbox")) {
         setTimeout(() => {
           conns.delete(id);
@@ -540,7 +662,7 @@ export async function runScenario(): Promise<void> {
   const { app } = await import("./stores/app.svelte");
   const view = currentView();
   const host = (name: string) => app.hosts.find((h) => h.name === name);
-  const connectTo = async (name: string, session = "main") => {
+  const connectTo = async (name: string, session = "paneline") => {
     const h = host(name);
     if (h) await app.connect(h, session);
   };
@@ -555,6 +677,48 @@ export async function runScenario(): Promise<void> {
     case "testOk":
       app.view = { kind: "host", hostId: "ssh:devbox" };
       if (view === "testOk") await click("Test");
+      return;
+    case "sessions":
+    case "sessionsKill":
+      await connectTo("devbox");
+      await connected();
+      app.view = { kind: "host", hostId: "ssh:devbox" };
+      if (view === "sessionsKill") {
+        const row = await waitFor(() =>
+          Array.from(document.querySelectorAll(".sess")).find((r) => r.querySelector(".sess-name")?.textContent === "paneline"),
+        );
+        await click("Kill", row);
+      }
+      return;
+    case "sessionsEmpty":
+    case "sessionsError":
+      app.view = { kind: "host", hostId: "ssh:devbox" };
+      return;
+    case "hiddenGroup":
+      app.hiddenOpen = true;
+      app.view = { kind: "host", hostId: `ssh:${GIT_HIDDEN}` };
+      return;
+    case "hostMenu": {
+      app.view = { kind: "host", hostId: "saved-1" };
+      const row = await waitFor(() =>
+        Array.from(document.querySelectorAll<HTMLElement>(".sidebar .item")).find((r) => r.textContent?.includes("staging")),
+      );
+      await delay(400);
+      const r = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + r.height / 2 }));
+      return;
+    }
+    case "gitHost":
+    case "gitHostDetails": {
+      app.view = { kind: "host", hostId: `ssh:${GIT_HOST}` };
+      await click("Load sessions");
+      if (view === "gitHostDetails") (await waitFor(() => document.querySelector<HTMLDetailsElement>(".sessions details"))).open = true;
+      return;
+    }
+    case "gitConnect":
+      return connectTo(GIT_HOST);
+    case "notLoaded":
+      app.view = { kind: "host", hostId: "saved-1" };
       return;
     case "testError":
       app.view = { kind: "host", hostId: "saved-1" };
@@ -622,6 +786,15 @@ export async function runScenario(): Promise<void> {
       if (view === "sessionEnded") await click("End session", await dialog());
       return;
     }
+    case "raw":
+    case "rawOff":
+      app.toggleRaw();
+      if (view === "rawOff") {
+        // Back to the input line: it reappears and takes focus.
+        await delay(300);
+        app.toggleRaw();
+      }
+      return;
     case "notice":
       app.flash("tmux: can't find window: @42 (it may have been closed from another client)");
       return;

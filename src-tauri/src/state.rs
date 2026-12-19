@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter};
 
 pub struct AppState {
     pub store: Store,
+    pub settings: crate::settings::SettingsStore,
     pub tmux: Manager,
 }
 

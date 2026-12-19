@@ -121,7 +121,11 @@ pub async fn resolve(target: &ConnTarget) -> AppResult<HostDetails> {
     if !out.status.success() {
         return Err(AppError::Ssh(probe::stderr_or_status(&out)));
     }
-    probe::parse_dump_g(&String::from_utf8_lossy(&out.stdout))
+    let mut d = probe::parse_dump_g(&String::from_utf8_lossy(&out.stdout))?;
+    // `ssh -G` also lists OpenSSH's default candidates (id_rsa, id_ecdsa_sk, ...) whether
+    // or not they exist; show only the files ssh can actually use.
+    d.identity_files.retain(|f| Path::new(f).is_file());
+    Ok(d)
 }
 
 /// Parse a pasted ssh command line into a target (allowlisted flags only).

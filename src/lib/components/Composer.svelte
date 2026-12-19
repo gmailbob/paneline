@@ -34,8 +34,9 @@
     void tick().then(grow);
   });
 
-  // Focus the composer when it appears or another connection is shown (the terminal takes
-  // focus instead while its pane is in raw mode; TerminalView handles that on attach).
+  // Focus the composer when it appears (also when raw mode ends and the input line comes back)
+  // or another connection is shown. The terminal takes focus instead while its pane is in raw
+  // mode; TerminalView handles that on attach.
   $effect(() => {
     void conn.uid;
     const el = ta;
@@ -100,7 +101,7 @@
   }
 </script>
 
-<div class="composer" class:raw>
+<div class="composer">
   <div class="strip">
     <QuickKeys disabled={!connected} />
     <div class="spacer"></div>
@@ -117,32 +118,47 @@
       <span class="led" aria-hidden="true"></span>Raw <kbd>⌃`</kbd>
     </button>
   </div>
-  <div class="input-row">
-    <textarea
-      bind:this={ta}
-      bind:value={conn.draft}
-      rows="1"
-      class="mono"
-      placeholder={raw
-        ? "Raw mode — keys go to the terminal. Ctrl+` to switch back, or type a line here."
-        : "Type a command — Enter to send, ⇧Enter for a new line, ↑ for history"}
-      spellcheck="false"
-      autocomplete="off"
-      autocapitalize="off"
-      {onkeydown}
-      oninput={() => {
-        conn.histIdx = null;
-      }}
-    ></textarea>
-    <button
-      type="button"
-      class="btn primary send"
-      title="Send (Enter)"
-      disabled={!connected}
-      onmousedown={(e) => e.preventDefault()}
-      onclick={submit}>Send</button
-    >
-  </div>
+  {#if raw}
+    <!-- The input line is hidden in raw mode (keys go to the terminal); its draft is kept. -->
+    <div class="raw-bar" role="status">
+      <span class="led" aria-hidden="true"></span>
+      <span class="raw-text">Raw mode — keys go straight to the terminal</span>
+      <span class="raw-hint"><kbd>⌃`</kbd> to switch back</span>
+      <div class="spacer"></div>
+      <button
+        type="button"
+        class="btn back"
+        disabled={!connected}
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => app.toggleRaw()}>Use input line</button
+      >
+    </div>
+  {:else}
+    <div class="input-row">
+      <textarea
+        bind:this={ta}
+        bind:value={conn.draft}
+        rows="1"
+        class="mono"
+        placeholder="Type a command — Enter to send, ⇧Enter for a new line, ↑ for history"
+        spellcheck="false"
+        autocomplete="off"
+        autocapitalize="off"
+        {onkeydown}
+        oninput={() => {
+          conn.histIdx = null;
+        }}
+      ></textarea>
+      <button
+        type="button"
+        class="btn primary send"
+        title="Send (Enter)"
+        disabled={!connected}
+        onmousedown={(e) => e.preventDefault()}
+        onclick={submit}>Send</button
+      >
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -231,8 +247,47 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
-  .raw textarea:not(:focus) {
-    background: var(--grey-100);
+  .raw-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 4px 0 10px;
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .raw-bar .led {
+    flex: none;
+    background: var(--accent);
+  }
+  .raw-text {
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .raw-hint {
+    color: color-mix(in srgb, var(--accent-strong) 60%, var(--text-3));
+  }
+  .raw-hint kbd {
+    color: inherit;
+    font-size: 11px;
+  }
+  @media (max-width: 820px) {
+    .raw-hint {
+      display: none;
+    }
+  }
+  .back {
+    flex: none;
+    height: 22px;
+    padding: 0 9px;
+    font-size: 12px;
   }
   .send {
     height: 38px;

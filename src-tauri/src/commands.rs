@@ -44,7 +44,7 @@ pub async fn test_connection(target: ConnTarget) -> AppResult<TestResult> {
 
 #[tauri::command]
 pub async fn connect(state: State<'_, AppState>, target: ConnTarget, session: Option<String>) -> AppResult<String> {
-    let session = session.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "main".into());
+    let session = session.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| crate::tmux::DEFAULT_SESSION.into());
     state.tmux.connect(target, session).await
 }
 
@@ -76,4 +76,31 @@ pub async fn tmux_action(state: State<'_, AppState>, conn_id: String, action: Tm
 #[tauri::command]
 pub async fn request_restore(state: State<'_, AppState>, conn_id: String, pane_id: String) -> AppResult<()> {
     state.tmux.request_restore(&conn_id, &pane_id).await
+}
+
+#[tauri::command]
+pub async fn list_sessions(target: ConnTarget) -> AppResult<Vec<SessionInfo>> {
+    crate::tmux::sessions::list(&target).await
+}
+
+#[tauri::command]
+pub async fn kill_session(target: ConnTarget, name: String) -> AppResult<()> {
+    crate::tmux::sessions::kill(&target, &name).await
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> AppResult<crate::settings::Settings> {
+    state.settings.get()
+}
+
+/// Hide or unhide a host in the sidebar. Returns the updated settings.
+#[tauri::command]
+pub fn set_host_hidden(state: State<'_, AppState>, id: String, hidden: bool) -> AppResult<crate::settings::Settings> {
+    state.settings.update(|s| crate::settings::set_hidden(s, &id, hidden))
+}
+
+/// Remember that a host connected / listed sessions successfully. Returns the updated settings.
+#[tauri::command]
+pub fn mark_host_working(state: State<'_, AppState>, id: String) -> AppResult<crate::settings::Settings> {
+    state.settings.update(|s| crate::settings::mark_working(s, &id))
 }

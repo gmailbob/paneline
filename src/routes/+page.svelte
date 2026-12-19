@@ -8,6 +8,7 @@
   import TerminalView from "$lib/components/TerminalView.svelte";
   import Composer from "$lib/components/Composer.svelte";
   import ConnectionError from "$lib/components/ConnectionError.svelte";
+  import ErrorView from "$lib/components/ErrorView.svelte";
 
   let dialogOpen = $state(false);
 
@@ -46,7 +47,9 @@
     } else if (k === "k") {
       e.preventDefault();
       e.stopPropagation();
-      app.focusComposer();
+      // The input line is hidden in raw mode: bring it back (it takes focus when it appears).
+      if (app.raw) app.toggleRaw();
+      else app.focusComposer();
     } else if (/^[1-9]$/.test(e.key)) {
       e.preventDefault();
       e.stopPropagation();
@@ -64,7 +67,7 @@
     {#if app.notice}
       <div class="banner err" role="alert">
         <span class="icon" aria-hidden="true">!</span>
-        <span class="msg mono">{app.notice}</span>
+        <span class="msg"><ErrorView inline text={app.notice} /></span>
         <button type="button" class="link" onclick={() => (app.notice = null)}>Dismiss</button>
       </div>
     {/if}
@@ -82,7 +85,7 @@
             <span class="spin" aria-hidden="true"></span>
             <div class="text">
               <span class="title">Reconnecting to {shown.label}…</span>
-              {#if shown.message}<span class="msg mono">{shown.message}</span>{/if}
+              {#if shown.message}<span class="msg"><ErrorView inline text={shown.message} /></span>{/if}
             </div>
             <button type="button" class="link" onclick={() => app.close(shown.uid)}>Disconnect</button>
           </div>
@@ -91,7 +94,7 @@
             <span class="icon" aria-hidden="true">–</span>
             <div class="text">
               <span class="title">Disconnected from {shown.label}</span>
-              {#if shown.message}<span class="msg mono">{shown.message}</span>{/if}
+              {#if shown.message}<span class="msg"><ErrorView inline text={shown.message} /></span>{/if}
             </div>
             <button type="button" class="link" onclick={() => app.reconnect(shown.uid)}>Reconnect</button>
             <button type="button" class="link" onclick={() => app.close(shown.uid)}>Close</button>

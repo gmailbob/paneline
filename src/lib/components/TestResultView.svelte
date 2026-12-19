@@ -1,7 +1,12 @@
 <script lang="ts">
-  import type { TestResult } from "$lib/api";
+  import type { ConnTarget, TestResult } from "$lib/api";
+  import ErrorView from "./ErrorView.svelte";
 
-  let { result }: { result: TestResult } = $props();
+  let {
+    result,
+    target = null,
+    hostId = null,
+  }: { result: TestResult; target?: ConnTarget | null; hostId?: string | null } = $props();
   // "3.6a", "next-3.7", "master" are fine; "1.8", "2.9a" are too old for control mode.
   const tmuxOk = $derived.by(() => {
     const v = result.tmuxVersion;
@@ -32,10 +37,7 @@
     </dl>
   </div>
 {:else}
-  <div role="alert">
-    <div class="fail-title">Connection failed</div>
-    <pre class="ssh-error">{result.error?.trim() || "ssh exited without an error message."}</pre>
-  </div>
+  <ErrorView title="Connection failed" text={result.error} {target} {hostId} />
 {/if}
 
 <style>
@@ -72,27 +74,5 @@
   }
   .ok-title.warn {
     color: var(--red);
-  }
-  .fail-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--red);
-    margin-bottom: 6px;
-  }
-  .ssh-error {
-    margin: 0;
-    color: var(--text-1);
-    padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--red) 25%, var(--border));
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--red) 4%, white);
-    font-family: var(--mono);
-    font-size: 12px;
-    line-height: 1.5;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 220px;
-    overflow: auto;
-    user-select: text;
   }
 </style>

@@ -1,6 +1,8 @@
 <script lang="ts">
-  // A connection whose first attach failed: ssh's own error text, verbatim, with Retry / Dismiss.
+  // A connection whose first attach failed: a readable summary of ssh's error (the verbatim
+  // text under "Details"), with Retry / Dismiss.
   import { app, type Conn } from "$lib/stores/app.svelte";
+  import ErrorView from "./ErrorView.svelte";
 
   let { conn }: { conn: Conn } = $props();
 
@@ -19,10 +21,10 @@
       <span class="icon" aria-hidden="true">!</span>
       <div class="titles">
         <h2>Couldn’t connect to {conn.label}</h2>
-        <p class="sub">Session <span class="mono">{conn.session}</span> · ssh reported:</p>
+        <p class="sub">Session <span class="mono">{conn.session}</span></p>
       </div>
     </div>
-    <pre class="ssh-error">{conn.message?.trim() || "ssh exited without an error message."}</pre>
+    <ErrorView alert={false} text={conn.message} target={conn.target} hostId={app.hosts.some((h) => h.id === conn.hostId) ? conn.hostId : null} />
     <div class="row">
       <button type="button" class="btn" onclick={() => app.close(conn.uid)}>Dismiss</button>
       <button type="button" class="btn primary" bind:this={retryBtn} onclick={() => app.reconnect(conn.uid)}>Retry</button>
@@ -82,21 +84,6 @@
   .sub .mono {
     font-size: 11.5px;
     color: var(--text-2);
-  }
-  .ssh-error {
-    margin: 0;
-    padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--red) 22%, var(--border));
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--red) 4%, white);
-    color: var(--text-1);
-    font-family: var(--mono);
-    font-size: 12px;
-    line-height: 1.55;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 320px;
-    overflow: auto;
   }
   .row {
     display: flex;

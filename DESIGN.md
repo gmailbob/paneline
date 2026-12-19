@@ -42,7 +42,8 @@ Rules for everyone:
 ## Backend contract
 
 Commands (`commands.rs`, invoked from `api.ts`): `list_hosts`, `resolve_host`,
-`parse_ssh_command`, `save_connection`, `delete_connection`, `test_connection`, `connect`,
+`parse_ssh_command`, `save_connection`, `delete_connection`, `test_connection`, `list_sessions`,
+`kill_session`, `connect`,
 `disconnect`, `send_input`, `send_raw`, `resize`, `tmux_action`, `request_restore`.
 
 Events (backend → UI), payloads in `types.rs`:
@@ -107,6 +108,21 @@ Events (backend → UI), payloads in `types.rs`:
   creating a new session. `disconnect` sends `detach-client` (then kills ssh) and emits
   `disconnected`. Reply blocks with flags 0 (from the user's tmux hooks) are ignored.
 - Flow control: `refresh-client -f pause-after=…` is optional; not required for v1.
+
+### sessions
+
+- `list_sessions` / `kill_session` run a one-off `ssh -T` call (not the control-mode
+  connection) with the same remote preamble as attach (`~/.local/bin` first on PATH, tmux
+  version check, UTF-8). "No server running" means an empty list. Kill uses the exact-match
+  target `-t "=name"` (quoted for zsh login shells).
+- The default session name is `paneline` (`tmux::DEFAULT_SESSION`).
+
+### settings
+
+- `get_settings`, `set_host_hidden`, `mark_host_working`; stored in
+  `<app config dir>/settings.json` (`hiddenHosts`, `workingHosts`, host ids from `HostEntry.id`).
+- The UI only runs `list_sessions` automatically for hosts in `workingHosts`; a host is added
+  after a successful Test, session listing or connect.
 
 ## UI
 

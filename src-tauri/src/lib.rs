@@ -2,6 +2,7 @@
 mod commands;
 pub mod error;
 pub mod ssh;
+pub mod settings;
 mod state;
 pub mod tmux;
 pub mod types;
@@ -17,8 +18,9 @@ pub fn run() {
             let dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&dir)?;
             let store = ssh::Store::new(dir.join("connections.json"));
+            let settings = settings::SettingsStore::new(dir.join("settings.json"));
             let sink = Arc::new(state::TauriSink(app.handle().clone()));
-            app.manage(state::AppState { store, tmux: tmux::Manager::new(sink) });
+            app.manage(state::AppState { store, settings, tmux: tmux::Manager::new(sink) });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -35,6 +37,11 @@ pub fn run() {
             commands::resize,
             commands::tmux_action,
             commands::request_restore,
+            commands::list_sessions,
+            commands::kill_session,
+            commands::get_settings,
+            commands::set_host_hidden,
+            commands::mark_host_working,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

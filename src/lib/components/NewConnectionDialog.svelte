@@ -235,7 +235,7 @@
         {#if testing}
           <p class="hint">Running an ssh round trip…</p>
         {:else if test}
-          <TestResultView result={test} />
+          <TestResultView result={test} target={target()} />
         {/if}
         {#if saveError}<pre class="parse-error">{saveError}</pre>{/if}
 

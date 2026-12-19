@@ -72,6 +72,20 @@ pub struct TestResult {
     pub error: Option<String>,
 }
 
+/// One tmux session on a host (for the session manager in host details).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    pub name: String,
+    pub windows: u32,
+    /// Number of clients attached right now (Paneline's own connection counts).
+    pub attached: u32,
+    /// Unix seconds.
+    pub created: i64,
+    /// Unix seconds of the last activity.
+    pub activity: i64,
+}
+
 // ---------- tmux / live session ----------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

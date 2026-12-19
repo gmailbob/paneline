@@ -1,12 +1,14 @@
 // Application state: hosts, open connections (several at once, one shown), per-pane mode
 // (composer vs raw) and the glue between backend events, the terminal registry and the UI.
-import type { ConnStatus, ConnTarget, HostEntry, LayoutEvent, PaneInfo, StateEvent, TmuxAction, WindowInfo } from "$lib/api";
+import type { ConnStatus, ConnTarget, HostEntry, LayoutEvent, PaneInfo, Settings, StateEvent, TmuxAction, WindowInfo } from "$lib/api";
 import { api, events, initBackend, mockScenario } from "$lib/backend";
 import { terminals } from "$lib/terminals";
 
 export interface Conn {
   /** Local id, stable for the lifetime of the entry (survives user-triggered reconnects). */
   uid: number;
+  /** HostEntry.id this connection was opened from. */
+  hostId: string;
   /** Backend connection id; null while `connect` is in flight. */
   id: string | null;
   label: string;
@@ -27,6 +29,8 @@ export interface Conn {
 export type View = { kind: "none" } | { kind: "host"; hostId: string } | { kind: "conn"; uid: number };
 
 export const SESSION_RE = /^[A-Za-z0-9_.-]+$/;
+/** Session name used when the user doesn't pick one (same default as the backend). */
+export const DEFAULT_SESSION = "paneline";
 const HISTORY_MAX = 200;
 const RESIZE_DEBOUNCE_MS = 100;
 
@@ -37,6 +41,13 @@ export function errText(e: unknown): string {
 }
 
 export const paneKey = (connId: string, paneId: string) => `${connId}/${paneId}`;
+
+export function sameTarget(a: ConnTarget, b: ConnTarget): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** The connection is attached or trying to be (not ended). */
+export const isLive = (c: Conn) => c.status !== "disconnected" && c.status !== "error";
 
 export function activeWindow(c: Conn): WindowInfo | undefined {
   return c.windows.find((w) => w.active) ?? c.windows[0];
@@ -55,6 +66,9 @@ class AppStore {
   hosts = $state<HostEntry[]>([]);
   hostsError = $state<string | null>(null);
   hostsLoaded = $state(false);
+  settings = $state<Settings>({ hiddenHosts: [], workingHosts: [] });
+  /** Sidebar "Hidden" group expanded (remembered for the session only). */
+  hiddenOpen = $state(false);
   conns = $state<Conn[]>([]);
   view = $state<View>({ kind: "none" });
   /** Transient notice for failed actions, shown in the main area. */
@@ -146,7 +160,7 @@ class AppStore {
       events.onState((e) => this.onState(e)),
       events.onLayout((e) => this.onLayout(e)),
     ]);
-    await this.refreshHosts();
+    await Promise.all([this.refreshHosts(), this.loadSettings()]);
     if (mockScenario) await mockScenario();
   }
 
@@ -159,6 +173,47 @@ class AppStore {
     } finally {
       this.hostsLoaded = true;
     }
+  }
+
+  async loadSettings(): Promise<void> {
+    try {
+      this.settings = await api.getSettings();
+    } catch (e) {
+      this.flash(`Couldn’t read Paneline’s settings: ${errText(e)}`);
+    }
+  }
+
+  isHidden(id: string): boolean {
+    return this.settings.hiddenHosts.includes(id);
+  }
+
+  isWorking(id: string): boolean {
+    return this.settings.workingHosts.includes(id);
+  }
+
+  /** Hide / unhide a host in the sidebar's host list (optimistic, persisted by the backend). */
+  async setHidden(id: string, hidden: boolean): Promise<void> {
+    if (this.isHidden(id) === hidden) return;
+    const before = this.settings.hiddenHosts;
+    this.settings.hiddenHosts = hidden ? [...before, id] : before.filter((x) => x !== id);
+    try {
+      this.settings = await api.setHostHidden(id, hidden);
+    } catch (e) {
+      this.settings.hiddenHosts = before;
+      this.flash(`Couldn’t ${hidden ? "hide" : "unhide"} the host: ${errText(e)}`);
+    }
+  }
+
+  /** Remember that ssh worked for this host (it then gets automatic session listings). Once per host. */
+  markWorking(id: string): void {
+    if (this.isWorking(id)) return;
+    this.settings.workingHosts = [...this.settings.workingHosts, id];
+    api
+      .markHostWorking(id)
+      .then((s) => (this.settings = s))
+      .catch(() => {
+        // Not worth a notice: the host just won't auto-list sessions next time.
+      });
   }
 
   async deleteHost(id: string): Promise<void> {
@@ -174,6 +229,7 @@ class AppStore {
   async connect(host: HostEntry, session: string): Promise<void> {
     const c: Conn = {
       uid: this.nextUid++,
+      hostId: host.id,
       id: null,
       label: host.name,
       target: host.target,
@@ -190,6 +246,20 @@ class AppStore {
     this.conns.push(c);
     this.view = { kind: "conn", uid: c.uid };
     await this.startConnect(c.uid);
+  }
+
+  /** The entry for `session` on `target`, preferring a live one. */
+  connFor(target: ConnTarget, session: string): Conn | undefined {
+    const matches = this.conns.filter((c) => sameTarget(c.target, target) && (c.sessionName === session || c.session === session));
+    return matches.find(isLive) ?? matches[0];
+  }
+
+  /** Show the connection to `session` on `host` if there is one (reconnecting it if it ended), else connect. */
+  async open(host: HostEntry, session: string): Promise<void> {
+    const c = this.connFor(host.target, session);
+    if (!c) return this.connect(host, session);
+    this.view = { kind: "conn", uid: c.uid };
+    if (!isLive(c)) await this.reconnect(c.uid);
   }
 
   /** Reconnect an entry that ended (error / disconnected) as a fresh backend connection. */
@@ -246,7 +316,7 @@ class AppStore {
     if (idx < 0) return;
     const c = this.conns[idx];
     const id = c.id;
-    const live = c.status !== "disconnected" && c.status !== "error";
+    const live = isLive(c);
     this.conns.splice(idx, 1);
     if (this.view.kind === "conn" && this.view.uid === uid) {
       const next = this.conns[Math.min(idx, this.conns.length - 1)];
@@ -277,6 +347,7 @@ class AppStore {
     c.status = e.status;
     c.message = e.message;
     if (e.status === "connected" && was !== "connected") {
+      this.markWorking(c.hostId);
       // Re-send the last known size (once after connect / re-attach).
       const s = this.lastSize.get(e.connId);
       if (s) this.sendResize(e.connId, s.cols, s.rows);
