@@ -71,7 +71,10 @@
     </header>
 
     {#if detailsError}
-      <pre class="resolve-error">{detailsError}</pre>
+      <div class="resolve">
+        <div class="resolve-title">Couldn’t read this host’s ssh settings (ssh -G)</div>
+        <pre class="resolve-error">{detailsError}</pre>
+      </div>
     {:else}
       <dl class="details" class:loading={!details}>
         <dt>Host</dt>
@@ -116,7 +119,7 @@
     {/if}
 
     {#if testing}
-      <p class="testing">Running ssh round trip…</p>
+      <p class="testing"><span class="spinner" aria-hidden="true"></span>Running an ssh round trip…</p>
     {:else if test}
       <TestResultView result={test} />
     {/if}
@@ -142,7 +145,9 @@
     margin: 0;
     font-size: 20px;
     font-weight: 600;
+    line-height: 1.3;
     letter-spacing: -0.015em;
+    overflow-wrap: anywhere;
   }
   .sub {
     margin: 4px 0 0;
@@ -173,16 +178,26 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  .resolve-title {
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--red);
+  }
   .resolve-error {
     margin: 0;
     padding: 10px 12px;
-    border: 1px solid var(--border);
+    border: 1px solid color-mix(in srgb, var(--red) 22%, var(--border));
     border-radius: var(--radius);
-    background: var(--surface-2);
-    color: var(--red);
+    background: color-mix(in srgb, var(--red) 4%, white);
+    color: var(--text-1);
     font-family: var(--mono);
     font-size: 12px;
+    line-height: 1.5;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 220px;
+    overflow: auto;
   }
   .actions {
     display: flex;
@@ -203,13 +218,29 @@
     flex: 1;
   }
   .field-error {
-    margin: -12px 0 0;
+    margin: -12px 0 0 62px;
     color: var(--red);
     font-size: 12px;
   }
   .testing {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin: 0;
     color: var(--text-3);
     font-size: 13px;
+  }
+  .spinner {
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid var(--grey-200);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 </style>

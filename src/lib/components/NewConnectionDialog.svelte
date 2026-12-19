@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { ConnTarget, TestResult } from "$lib/api";
   import { api } from "$lib/backend";
   import { app, errText } from "$lib/stores/app.svelte";
@@ -7,6 +8,8 @@
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
   let dialog = $state<HTMLDialogElement | null>(null);
+  let hostInput = $state<HTMLInputElement | null>(null);
+  let cmdInput = $state<HTMLTextAreaElement | null>(null);
   let tab = $state<"form" | "paste">("form");
 
   let name = $state("");
@@ -35,8 +38,21 @@
     if (open && !dialog.open) {
       reset();
       dialog.showModal();
+      void focusTab();
     } else if (!open && dialog.open) dialog.close();
   });
+
+  /** Focus the first field of the current tab (the dialog would focus the tab switcher). */
+  async function focusTab() {
+    await tick();
+    if (tab === "paste") cmdInput?.focus();
+    else hostInput?.focus();
+  }
+
+  function showTab(t: "form" | "paste") {
+    tab = t;
+    void focusTab();
+  }
 
   function reset() {
     tab = "form";
@@ -84,7 +100,7 @@
       }
       if (!name.trim()) name = host;
       test = null;
-      tab = "form";
+      showTab("form");
     } catch (e) {
       parseError = errText(e);
     } finally {
@@ -133,11 +149,11 @@
   <div class="panel">
     <header>
       <h2>New connection</h2>
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "form"} class:on={tab === "form"} onclick={() => (tab = "form")}
+      <div class="tabs" role="tablist" aria-label="Input method">
+        <button type="button" role="tab" aria-selected={tab === "form"} class:on={tab === "form"} onclick={() => showTab("form")}
           >Form</button
         >
-        <button type="button" role="tab" aria-selected={tab === "paste"} class:on={tab === "paste"} onclick={() => (tab = "paste")}
+        <button type="button" role="tab" aria-selected={tab === "paste"} class:on={tab === "paste"} onclick={() => showTab("paste")}
           >Paste command</button
         >
       </div>
@@ -149,6 +165,7 @@
           <span>ssh command</span>
           <textarea
             class="input mono"
+            bind:this={cmdInput}
             rows="3"
             bind:value={cmdline}
             placeholder="ssh -p 2222 -J bastion deploy@staging.example.com"
@@ -162,7 +179,7 @@
             }}
           ></textarea>
         </label>
-        <p class="hint">Flags supported: -p -i -l -J -o (allow-listed keys). Remote commands are not allowed.</p>
+        <p class="hint">Understands <code>-p -i -l -J</code> and allow-listed <code>-o</code> options. Remote commands aren’t allowed.</p>
         {#if parseError}
           <pre class="parse-error">{parseError}</pre>
         {/if}
@@ -182,7 +199,7 @@
           </label>
           <label class="field">
             <span>Host</span>
-            <input class="input mono" bind:value={host} placeholder="example.com" spellcheck="false" autocomplete="off" required />
+            <input class="input mono" bind:this={hostInput} bind:value={host} placeholder="example.com" spellcheck="false" autocomplete="off" required />
           </label>
           <label class="field">
             <span>User</span>
@@ -216,7 +233,7 @@
         {#if !portValid}<p class="field-error">Port must be a number between 1 and 65535.</p>{/if}
 
         {#if testing}
-          <p class="hint">Running ssh round trip…</p>
+          <p class="hint">Running an ssh round trip…</p>
         {:else if test}
           <TestResultView result={test} />
         {/if}
@@ -278,6 +295,10 @@
     border-radius: 5px;
     cursor: default;
   }
+  .tabs button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
   .tabs button.on {
     background: var(--surface);
     color: var(--text-1);
@@ -311,7 +332,13 @@
   .hint {
     margin: 0;
     font-size: 12px;
+    line-height: 1.45;
     color: var(--text-3);
+  }
+  .hint code {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
   }
   .parse-error {
     margin: 0;
@@ -319,7 +346,7 @@
     border: 1px solid color-mix(in srgb, var(--red) 25%, var(--border));
     border-radius: var(--radius);
     background: color-mix(in srgb, var(--red) 4%, white);
-    color: var(--red);
+    color: #a32626;
     font-family: var(--mono);
     font-size: 12px;
     white-space: pre-wrap;

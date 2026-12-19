@@ -2,6 +2,9 @@
 // (see backend.ts). It imitates the Rust side closely enough to exercise every UI path:
 // two hosts, a session with two windows (one split, one pane on the alternate screen),
 // echoing input, a failing Test, window actions and resizes.
+//
+// `?mockView=<name>` (see MOCK_VIEWS / runScenario below) puts the UI into one specific state so
+// every screen can be screenshotted with headless Chrome, which can't click.
 import type {
   ConnStatus,
   ConnTarget,
@@ -53,6 +56,57 @@ function b64(s: string): string {
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const PROMPT = "\x1b[1;34m~/src/paneline\x1b[0m \x1b[32m❯\x1b[0m ";
+/** Visible width of PROMPT (cursor column after it). */
+const PROMPT_W = 17;
+
+export const MOCK_VIEWS = [
+  "default",
+  "empty",
+  "noHosts",
+  "hostDetails",
+  "testOk",
+  "testError",
+  "resolveError",
+  "newConnection",
+  "newConnectionPaste",
+  "newConnectionTest",
+  "connecting",
+  "reconnecting",
+  "error",
+  "vim",
+  "split",
+  "manyWindows",
+  "longNames",
+  "closeArmed",
+  "confirmKill",
+  "sessionEnded",
+  "notice",
+  "multiConn",
+] as const;
+export type MockView = (typeof MOCK_VIEWS)[number];
+
+function currentView(): MockView {
+  const v = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("mockView");
+  return (MOCK_VIEWS as readonly string[]).includes(v ?? "") ? (v as MockView) : "default";
+}
+
+const LONG_HOST = "build-runner-eu-west-1-c5-9xlarge-0042.ci.example-corporation.internal";
+const LONG_SAVED = "Analytics warehouse — primary (eu-central-1, read-only replica)";
+const LONG_SESSION = "release-2026.12-hotfix_branch";
+
+const SSH_ERROR = [
+  "Warning: Permanently added 'bastion.example.internal' (ED25519) to the list of known hosts.",
+  "channel 0: open failed: connect failed: Name or service not known",
+  "stdio forwarding failed",
+  "kex_exchange_identification: Connection closed by remote host",
+  "Connection closed by UNKNOWN port 65535",
+].join("\n");
+const RESOLVE_ERROR = [
+  "/Users/bob/.ssh/config line 14: Bad configuration option: identityfle",
+  "/Users/bob/.ssh/config: terminating, 1 bad configuration options",
+].join("\n");
+const RECONNECT_MESSAGE =
+  "Connection to devbox.corp.example.com closed by remote host.\nclient_loop: send disconnect: Broken pipe";
 
 export function createMockBackend(): { api: Api; events: Events } {
   const listeners = {
@@ -68,10 +122,17 @@ export function createMockBackend(): { api: Api; events: Events } {
     });
   }
 
-  const sshConfigHosts: HostEntry[] = [
-    { id: "ssh:devbox", name: "devbox", source: "sshConfig", target: { kind: "alias", alias: "devbox" } },
-  ];
-  let saved: SavedConnection[] = [
+  const view = currentView();
+  const alias = (name: string): HostEntry => ({ id: `ssh:${name}`, name, source: "sshConfig", target: { kind: "alias", alias: name } });
+  const sshConfigHosts: HostEntry[] =
+    view === "noHosts"
+      ? []
+      : view === "longNames"
+        ? [alias("devbox"), alias(LONG_HOST), alias("gpu-box")]
+        : view === "resolveError"
+          ? [alias("devbox"), alias("broken")]
+          : [alias("devbox")];
+  let saved: SavedConnection[] = view === "noHosts" ? [] : [
     {
       id: "saved-1",
       name: "staging",
@@ -85,6 +146,23 @@ export function createMockBackend(): { api: Api; events: Events } {
         options: [],
       },
     },
+    ...(view === "longNames"
+      ? [
+          {
+            id: "saved-2",
+            name: LONG_SAVED,
+            target: {
+              kind: "manual",
+              host: "warehouse-primary.analytics.eu-central-1.example-corporation.internal",
+              user: "readonly_analytics_service",
+              port: 5022,
+              identityFile: "~/.ssh/keys/analytics/warehouse-readonly-2026-rotation.ed25519",
+              proxyJump: "jump-user@bastion-a.eu-central-1.example-corporation.internal:2222",
+              options: [],
+            },
+          } satisfies SavedConnection,
+        ]
+      : []),
   ];
   const conns = new Map<string, MockConn>();
   let seq = 1;
@@ -153,7 +231,7 @@ export function createMockBackend(): { api: Api; events: Events } {
   }
 
   function initialScreens(c: MockConn) {
-    const [w1, w2] = c.windows;
+    const [w1, w2, ...rest] = c.windows;
     const shell = [
       "Last login: Fri Dec 18 09:12:44 2026 from 10.0.0.7",
       PROMPT + "ls",
@@ -164,7 +242,9 @@ export function createMockBackend(): { api: Api; events: Events } {
       "\x1b[33m0c7d5e2\x1b[0m ssh: resolve hosts via ssh -G",
       PROMPT,
     ];
-    restore(c, w1.panes[0], shell.join("\r\n"), 21, shell.length - 1);
+    restore(c, w1.panes[0], shell.join("\r\n"), PROMPT_W, shell.length - 1);
+    for (const w of rest) restore(c, w.panes[0], PROMPT, PROMPT_W, 0);
+    if (!w2) return;
     const log = [
       PROMPT + "tail -f /var/log/app.log",
       "\x1b[2m09:14:02\x1b[0m \x1b[32mINFO\x1b[0m  server started on 127.0.0.1:8080",
@@ -211,6 +291,7 @@ export function createMockBackend(): { api: Api; events: Events } {
     ],
     resolveHost: async (target: ConnTarget): Promise<HostDetails> => {
       await delay(120);
+      if (target.kind === "alias" && target.alias === "broken") throw RESOLVE_ERROR;
       if (target.kind === "alias")
         return { hostname: "devbox.corp.example.com", user: "bob", port: 22, identityFiles: ["~/.ssh/id_ed25519"], proxyJump: null };
       return {
@@ -262,30 +343,44 @@ export function createMockBackend(): { api: Api; events: Events } {
         os: null,
         tmuxVersion: null,
         claudeVersion: null,
-        error: `ssh: Could not resolve hostname ${targetName(target)}: nodename nor servname provided, or not known`,
+        error:
+          target.kind === "manual" && target.proxyJump
+            ? SSH_ERROR
+            : `ssh: Could not resolve hostname ${targetName(target)}: nodename nor servname provided, or not known`,
       };
     },
-    connect: async (_target: ConnTarget, session?: string) => {
+    connect: async (target: ConnTarget, session?: string) => {
       const id = `mock-${seq++}`;
-      const c: MockConn = {
-        id,
-        session: session ?? "main",
-        windows: [
-          { id: `@${winSeq++}`, name: "zsh", panes: [newPane()], activePane: 0 },
-          { id: `@${winSeq++}`, name: "server", panes: [newPane("tail"), newPane("vim")], activePane: 0 },
-        ],
-        active: 0,
-        cols: 120,
-        rows: 36,
-      };
-      c.windows[1].panes[1].alternate = true;
+      const name = targetName(target);
+      const windows: MockWindow[] =
+        view === "confirmKill" || view === "sessionEnded"
+          ? [{ id: `@${winSeq++}`, name: "zsh", panes: [newPane()], activePane: 0 }]
+          : [
+              { id: `@${winSeq++}`, name: "zsh", panes: [newPane()], activePane: 0 },
+              { id: `@${winSeq++}`, name: "server", panes: [newPane("tail"), newPane("vim")], activePane: 0 },
+            ];
+      if (view === "manyWindows" || view === "longNames") {
+        const names = ["build", "logs", "claude", "htop", "deploy-staging-eu-west-1-canary", "psql", "notes", "k9s", "tests", "docs", "scratch", "ssh-tunnel", "release-notes-2026.12", "cargo watch"];
+        for (const n of names) windows.push({ id: `@${winSeq++}`, name: n, panes: [newPane(n.split(" ")[0])], activePane: 0 });
+      }
+      const c: MockConn = { id, session: session ?? "main", windows, active: 0, cols: 120, rows: 36 };
+      if (c.windows[1]) c.windows[1].panes[1].alternate = true;
       conns.set(id, c);
       setTimeout(() => emitState(id, "connecting"), 0);
+      if (view === "connecting" || (view === "multiConn" && name === "devbox" && session === "work")) return id;
+      if (view === "error" || (view === "multiConn" && name !== "devbox")) {
+        setTimeout(() => {
+          conns.delete(id);
+          emitState(id, "error", name === "devbox" ? `ssh: connect to host ${name} port 22: Operation timed out` : SSH_ERROR);
+        }, 400);
+        return id;
+      }
       setTimeout(() => {
         if (!conns.has(id)) return;
         emitState(id, "connected");
         emitLayout(c);
         initialScreens(c);
+        if (view === "reconnecting") setTimeout(() => emitState(id, "reconnecting", RECONNECT_MESSAGE), 300);
       }, 500);
       return id;
     },
@@ -353,7 +448,7 @@ export function createMockBackend(): { api: Api; events: Events } {
           c.windows.push({ id: `@${winSeq++}`, name: "zsh", panes: [p], activePane: 0 });
           c.active = c.windows.length - 1;
           emitLayout(c);
-          setTimeout(() => restore(c, p, PROMPT, 21, 0), 20);
+          setTimeout(() => restore(c, p, PROMPT, PROMPT_W, 0), 20);
           break;
         }
         case "selectWindow":
@@ -374,8 +469,18 @@ export function createMockBackend(): { api: Api; events: Events } {
           c.windows = c.windows.filter((w) => w.id !== action.windowId);
           c.active = Math.min(c.active, c.windows.length - 1);
           if (c.windows.length === 0) {
-            conns.delete(connId);
-            emitState(connId, "disconnected", "session ended");
+            // Like the backend: the session ends, tmux exits and the connection re-attaches
+            // into a fresh session.
+            emitState(connId, "reconnecting", "tmux exited: server exited");
+            setTimeout(() => {
+              if (!conns.has(connId)) return;
+              const p = newPane();
+              c.windows = [{ id: `@${winSeq++}`, name: "zsh", panes: [p], activePane: 0 }];
+              c.active = 0;
+              emitState(connId, "connected");
+              emitLayout(c);
+              restore(c, p, PROMPT, PROMPT_W, 0);
+            }, 1000);
           } else emitLayout(c);
           break;
         case "renameWindow": {
@@ -388,7 +493,7 @@ export function createMockBackend(): { api: Api; events: Events } {
     },
     requestRestore: async (connId, paneId) => {
       const { c, p } = find(connId, paneId);
-      restore(c, p, p.alternate ? vimScreen(c) : PROMPT, p.alternate ? 0 : 21, 0);
+      restore(c, p, p.alternate ? vimScreen(c) : PROMPT, p.alternate ? 0 : PROMPT_W, 0);
     },
   };
 
@@ -400,4 +505,125 @@ export function createMockBackend(): { api: Api; events: Events } {
   };
 
   return { api, events };
+}
+
+// ---------- ?mockView= scenarios (driven like a user would, through the store and the DOM) ----------
+
+async function waitFor<T>(get: () => T | null | undefined, timeoutMs = 3000): Promise<T> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const v = get();
+    if (v) return v;
+    if (Date.now() > until) throw new Error("mock scenario: timed out");
+    await delay(25);
+  }
+}
+
+const buttonByText = (text: string, root: ParentNode = document) =>
+  Array.from(root.querySelectorAll("button")).find((b) => b.textContent?.trim() === text && !b.disabled);
+
+async function click(text: string, root?: ParentNode) {
+  (await waitFor(() => buttonByText(text, root))).click();
+}
+
+function fill(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  el.value = value;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function shortcut(key: string, opts: KeyboardEventInit = { metaKey: true }) {
+  window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...opts }));
+}
+
+/** Put the UI into the state named by `?mockView=`. Called once by the store after init. */
+export async function runScenario(): Promise<void> {
+  const { app } = await import("./stores/app.svelte");
+  const view = currentView();
+  const host = (name: string) => app.hosts.find((h) => h.name === name);
+  const connectTo = async (name: string, session = "main") => {
+    const h = host(name);
+    if (h) await app.connect(h, session);
+  };
+  const connected = () => waitFor(() => app.shown?.status === "connected" && app.shown.windows.length > 0, 4000);
+  const dialog = () => waitFor(() => document.querySelector<HTMLDialogElement>("dialog[open]"));
+
+  switch (view) {
+    case "empty":
+    case "noHosts":
+      return;
+    case "hostDetails":
+    case "testOk":
+      app.view = { kind: "host", hostId: "ssh:devbox" };
+      if (view === "testOk") await click("Test");
+      return;
+    case "testError":
+      app.view = { kind: "host", hostId: "saved-1" };
+      await click("Test");
+      return;
+    case "resolveError":
+      app.view = { kind: "host", hostId: "ssh:broken" };
+      return;
+    case "newConnection":
+    case "newConnectionPaste":
+    case "newConnectionTest": {
+      shortcut("n");
+      const d = await dialog();
+      if (view === "newConnectionPaste") {
+        await click("Paste command", d);
+        fill(await waitFor(() => d.querySelector("textarea")), "ssh -X -p 2222 deploy@staging.example.internal uptime");
+        await click("Fill form", d);
+      } else if (view === "newConnectionTest") {
+        const inputs = d.querySelectorAll<HTMLInputElement>("input");
+        fill(inputs[1], "staging.example.internal");
+        fill(inputs[2], "deploy");
+        fill(inputs[4], "bastion");
+        await click("Test", d);
+      }
+      return;
+    }
+    case "longNames":
+      await connectTo(LONG_HOST, LONG_SESSION);
+      await connected();
+      await connectTo("devbox");
+      await connected();
+      app.view = { kind: "host", hostId: "saved-2" };
+      return;
+    case "multiConn":
+      await connectTo("devbox");
+      await connected();
+      await connectTo("staging");
+      await connectTo("devbox", "work");
+      app.view = { kind: "conn", uid: app.conns[0].uid };
+      return;
+  }
+
+  if (view === "error") return connectTo("staging");
+  await connectTo("devbox");
+  if (view === "connecting") return;
+  await connected();
+  switch (view) {
+    case "vim":
+      await app.send("vim");
+      return;
+    case "split":
+      app.selectWindowAt(1);
+      return;
+    case "manyWindows":
+      app.selectWindowAt(9);
+      return;
+    case "closeArmed":
+      // The inline confirm disarms after 3 s; arm it late so a screenshot still catches it.
+      await delay(2500);
+    // falls through
+    case "confirmKill":
+    case "sessionEnded": {
+      const tab = await waitFor(() => document.querySelector(".tab.active"));
+      (await waitFor(() => tab.querySelector<HTMLButtonElement>("button"))).click();
+      if (view === "sessionEnded") await click("End session", await dialog());
+      return;
+    }
+    case "notice":
+      app.flash("tmux: can't find window: @42 (it may have been closed from another client)");
+      return;
+  }
 }

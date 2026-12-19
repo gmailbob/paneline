@@ -199,6 +199,12 @@ class TerminalRegistry {
     el.className = "term-host";
     const entry: TermEntry = { key: keyOf(connId, paneId), connId, paneId, term, fit, el, alternate: false };
 
+    // xterm draws no cursor until the terminal has been focused or switched screens once. In
+    // composer mode it is rarely focused, so mark the cursor initialised with a no-op "use the
+    // normal screen" on the still-empty terminal; the inactive (outlined) cursor then shows where
+    // the remote cursor is. It is queued before any restore / output, so it never alters them.
+    term.write("\x1b[?47l");
+
     // tmux is the terminal the remote program talks to and already answers its queries.
     // Swallow the queries in the forwarded output so xterm doesn't answer a second time
     // (its replies would otherwise be injected into the pane as keystrokes in raw mode).

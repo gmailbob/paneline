@@ -5,20 +5,25 @@
 </script>
 
 {#if result.ok}
-  <dl class="result ok">
-    <dt>Latency</dt>
-    <dd>{result.latencyMs != null ? `${result.latencyMs} ms` : "—"}</dd>
-    <dt>OS</dt>
-    <dd>{result.os ?? "—"}</dd>
-    <dt>tmux</dt>
-    <dd class:missing={!result.tmuxVersion}>{result.tmuxVersion ?? "not found — tmux 3.x is required"}</dd>
-    <dt>claude</dt>
-    <dd class:dim={!result.claudeVersion}>{result.claudeVersion ?? "not installed"}</dd>
-  </dl>
+  <div>
+    <div class="ok-title" class:warn={!result.tmuxVersion}>
+      {result.tmuxVersion ? "Connection works" : "Connected, but tmux is missing"}
+    </div>
+    <dl class="result">
+      <dt>Latency</dt>
+      <dd>{result.latencyMs != null ? `${result.latencyMs} ms` : "—"}</dd>
+      <dt>OS</dt>
+      <dd>{result.os ?? "—"}</dd>
+      <dt>tmux</dt>
+      <dd class:missing={!result.tmuxVersion}>{result.tmuxVersion ?? "not found — tmux 3.x is required"}</dd>
+      <dt>claude</dt>
+      <dd class:dim={!result.claudeVersion}>{result.claudeVersion ?? "not installed"}</dd>
+    </dl>
+  </div>
 {:else}
-  <div class="fail">
+  <div role="alert">
     <div class="fail-title">Connection failed</div>
-    <pre class="ssh-error">{result.error ?? "Unknown error"}</pre>
+    <pre class="ssh-error">{result.error?.trim() || "ssh exited without an error message."}</pre>
   </div>
 {/if}
 
@@ -48,6 +53,15 @@
   .dim {
     color: var(--text-3);
   }
+  .ok-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--green);
+    margin-bottom: 6px;
+  }
+  .ok-title.warn {
+    color: var(--red);
+  }
   .fail-title {
     font-size: 12px;
     font-weight: 600;
@@ -56,6 +70,7 @@
   }
   .ssh-error {
     margin: 0;
+    color: var(--text-1);
     padding: 10px 12px;
     border: 1px solid color-mix(in srgb, var(--red) 25%, var(--border));
     border-radius: var(--radius);

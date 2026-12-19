@@ -7,6 +7,7 @@
   import WindowTabs from "$lib/components/WindowTabs.svelte";
   import TerminalView from "$lib/components/TerminalView.svelte";
   import Composer from "$lib/components/Composer.svelte";
+  import ConnectionError from "$lib/components/ConnectionError.svelte";
 
   let dialogOpen = $state(false);
 
@@ -18,27 +19,30 @@
   });
 
   function onkeydown(e: KeyboardEvent) {
-    if (dialogOpen) return;
+    // Shortcuts only with a modifier, never while composing text (IME) or while a modal is up.
+    if (e.isComposing || e.keyCode === 229) return;
+    if (dialogOpen || document.querySelector("dialog[open]")) return;
     // Ctrl+` toggles raw mode (also while the terminal has focus).
-    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === "Backquote" || e.key === "`")) {
+    if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "`" || e.code === "Backquote")) {
       if (!shown) return;
       e.preventDefault();
       e.stopPropagation();
-      app.toggleRaw();
+      if (!e.repeat) app.toggleRaw();
       return;
     }
-    if (!e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const k = e.key.toLowerCase();
-    if (k === "n" && !e.shiftKey) {
+    if (k === "n") {
       e.preventDefault();
+      e.stopPropagation();
       dialogOpen = true;
       return;
     }
-    if (!shown || e.shiftKey) return;
+    if (!shown) return;
     if (k === "t") {
       e.preventDefault();
       e.stopPropagation();
-      app.newWindow();
+      if (!e.repeat) app.newWindow();
     } else if (k === "k") {
       e.preventDefault();
       e.stopPropagation();
@@ -56,42 +60,60 @@
 <div class="app">
   <Sidebar onnew={() => (dialogOpen = true)} />
 
+  {#snippet notice()}
+    {#if app.notice}
+      <div class="banner err" role="alert">
+        <span class="icon" aria-hidden="true">!</span>
+        <span class="msg mono">{app.notice}</span>
+        <button type="button" class="link" onclick={() => (app.notice = null)}>Dismiss</button>
+      </div>
+    {/if}
+  {/snippet}
+
   <main>
     {#if shown}
       <WindowTabs conn={shown} />
-      {#if shown.status === "reconnecting"}
-        <div class="banner warn" role="status">
-          <span class="spin" aria-hidden="true"></span>
-          <span>Reconnecting to {shown.label}…</span>
-          {#if shown.message}<span class="msg">{shown.message}</span>{/if}
-        </div>
-      {:else if shown.status === "error" || shown.status === "disconnected"}
-        <div class="banner" class:err={shown.status === "error"} role="alert">
-          <span>{shown.status === "error" ? "Connection error" : "Disconnected"}</span>
-          {#if shown.message}<span class="msg mono">{shown.message}</span>{/if}
-          <span class="grow"></span>
-          <button type="button" class="link" onclick={() => app.reconnect(shown.uid)}>Reconnect</button>
-          <button type="button" class="link" onclick={() => app.close(shown.uid)}>Close</button>
-        </div>
+      {@render notice()}
+      {#if shown.status === "error"}
+        <ConnectionError conn={shown} />
+      {:else}
+        {#if shown.status === "reconnecting"}
+          <div class="banner warn" role="status">
+            <span class="spin" aria-hidden="true"></span>
+            <div class="text">
+              <span class="title">Reconnecting to {shown.label}…</span>
+              {#if shown.message}<span class="msg mono">{shown.message}</span>{/if}
+            </div>
+            <button type="button" class="link" onclick={() => app.close(shown.uid)}>Disconnect</button>
+          </div>
+        {:else if shown.status === "disconnected"}
+          <div class="banner" role="status">
+            <span class="icon" aria-hidden="true">–</span>
+            <div class="text">
+              <span class="title">Disconnected from {shown.label}</span>
+              {#if shown.message}<span class="msg mono">{shown.message}</span>{/if}
+            </div>
+            <button type="button" class="link" onclick={() => app.reconnect(shown.uid)}>Reconnect</button>
+            <button type="button" class="link" onclick={() => app.close(shown.uid)}>Close</button>
+          </div>
+        {/if}
+        <TerminalView conn={shown} />
+        <Composer conn={shown} />
       {/if}
-      {#if app.notice}
-        <div class="banner err" role="alert">
-          <span class="msg mono">{app.notice}</span>
-          <span class="grow"></span>
-          <button type="button" class="link" onclick={() => (app.notice = null)}>Dismiss</button>
-        </div>
-      {/if}
-      <TerminalView conn={shown} />
-      <Composer conn={shown} />
     {:else if host}
+      {@render notice()}
       <HostDetails {host} />
     {:else}
+      {@render notice()}
       <div class="empty">
         <div class="empty-mark" aria-hidden="true">›_</div>
-        <h1>Pick a host to connect</h1>
-        <p>Choose a host from the sidebar, or add one with “New connection”.</p>
-        <button type="button" class="btn" onclick={() => (dialogOpen = true)}>New connection</button>
-        {#if app.notice}<p class="notice mono">{app.notice}</p>{/if}
+        <h1>{app.hosts.length ? "Pick a host to connect" : "Add your first host"}</h1>
+        <p>
+          {app.hosts.length
+            ? "Choose a host from the sidebar, or add one with “New connection”."
+            : "Hosts from ~/.ssh/config appear in the sidebar. You can also add one by hand or paste an ssh command."}
+        </p>
+        <button type="button" class="btn" onclick={() => (dialogOpen = true)}>New connection… <kbd>⌘N</kbd></button>
       </div>
     {/if}
   </main>
@@ -115,53 +137,95 @@
   }
   .banner {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 28px;
-    padding: 4px 14px;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 10px 7px 14px;
     font-size: 12px;
+    line-height: 18px;
     border-bottom: 1px solid var(--border);
     background: var(--grey-100);
     color: var(--text-2);
     flex: none;
   }
   .banner.warn {
-    background: #fdf7e7;
-    border-bottom-color: #f1e2b4;
-    color: #7a5a00;
+    background: #fdf8ea;
+    border-bottom-color: #f0e3bd;
+    color: #6f5200;
   }
   .banner.err {
-    background: #fdf1f1;
-    border-bottom-color: #f3d3d3;
+    background: #fdf2f2;
+    border-bottom-color: #f2d5d5;
     color: #a32626;
   }
-  .msg {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    opacity: 0.85;
-    user-select: text;
-  }
-  .grow {
+  .text {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .title {
+    font-weight: 600;
+  }
+  .msg {
+    flex: 1;
+    min-width: 0;
+    max-height: 72px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 11.5px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .banner.err > .msg {
+    font-size: 12px;
+  }
+  .icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    border-radius: 50%;
+    background: currentColor;
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .banner.err .icon {
+    background: var(--red);
+    color: #fff;
+  }
+  .banner:not(.err) .icon {
+    background: var(--grey-400);
+    color: #fff;
   }
   .link {
+    flex: none;
     border: none;
     background: transparent;
     color: inherit;
     font-weight: 600;
     font-size: 12px;
-    padding: 2px 6px;
+    line-height: 18px;
+    padding: 0 6px;
     border-radius: 5px;
     cursor: default;
   }
   .link:hover {
-    background: rgba(0, 0, 0, 0.05);
+    background: rgba(0, 0, 0, 0.06);
+  }
+  .link:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 0;
   }
   .spin {
-    width: 10px;
-    height: 10px;
+    flex: none;
+    width: 11px;
+    height: 11px;
+    margin-top: 3.5px;
     border: 1.5px solid currentColor;
     border-top-color: transparent;
     border-radius: 50%;
@@ -201,11 +265,15 @@
     font-weight: 600;
   }
   .empty p {
+    max-width: 360px;
     margin: 0 0 8px;
     color: var(--text-3);
+    line-height: 1.5;
   }
-  .notice {
-    color: var(--red);
+  kbd {
+    margin-left: 8px;
+    font-family: var(--font);
     font-size: 12px;
+    color: var(--text-3);
   }
 </style>

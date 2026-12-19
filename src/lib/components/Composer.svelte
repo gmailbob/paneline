@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { app, type Conn } from "$lib/stores/app.svelte";
   import QuickKeys from "./QuickKeys.svelte";
 
@@ -16,15 +16,32 @@
     const cs = getComputedStyle(ta);
     const line = parseFloat(cs.lineHeight) || 20;
     const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    if (ta.value === "") {
+      // Empty: one line, even when the placeholder wraps in a narrow window.
+      ta.style.height = `${line + pad + border}px`;
+      ta.style.overflowY = "hidden";
+      return;
+    }
     ta.style.height = "auto";
     const max = line * MAX_LINES + pad;
-    ta.style.height = `${Math.min(ta.scrollHeight, max)}px`;
+    ta.style.height = `${Math.min(ta.scrollHeight, max) + border}px`;
     ta.style.overflowY = ta.scrollHeight > max ? "auto" : "hidden";
   }
 
   $effect(() => {
     void conn.draft;
     void tick().then(grow);
+  });
+
+  // Focus the composer when it appears or another connection is shown (the terminal takes
+  // focus instead while its pane is in raw mode; TerminalView handles that on attach).
+  $effect(() => {
+    void conn.uid;
+    const el = ta;
+    untrack(() => {
+      if (el && !app.raw) el.focus();
+    });
   });
 
   $effect(() => {
@@ -191,10 +208,15 @@
     align-items: flex-end;
     gap: 8px;
   }
+  textarea::placeholder {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   textarea {
     flex: 1;
     resize: none;
-    min-height: 36px;
+    min-height: 38px;
     padding: 8px 10px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
@@ -213,6 +235,6 @@
     background: var(--grey-100);
   }
   .send {
-    height: 36px;
+    height: 38px;
   }
 </style>

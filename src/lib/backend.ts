@@ -13,6 +13,8 @@ export const isTauri = (): boolean =>
 export let api: Api = tauriApi;
 export let events: Events = tauriEvents;
 export let mockMode = false;
+/** Mock only: puts the UI into the state named by `?mockView=` once the store is ready. */
+export let mockScenario: (() => Promise<void>) | null = null;
 
 let initialised: Promise<void> | null = null;
 
@@ -24,6 +26,7 @@ export function initBackend(): Promise<void> {
       const m = mock.createMockBackend();
       api = m.api;
       events = m.events;
+      mockScenario = mock.runScenario;
       mockMode = true;
     })();
   }

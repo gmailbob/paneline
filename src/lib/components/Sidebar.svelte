@@ -10,6 +10,13 @@
   const selectedHostId = $derived(app.view.kind === "host" ? app.view.hostId : null);
   const shownUid = $derived(app.view.kind === "conn" ? app.view.uid : null);
 
+  /** Show a connection; focus then goes to its composer (or terminal, in raw mode). */
+  function showConn(uid: number) {
+    if (shownUid !== uid) app.view = { kind: "conn", uid };
+    else if (app.raw) app.focusTerminal();
+    else app.focusComposer();
+  }
+
   function describe(h: (typeof app.hosts)[number]): string {
     const t = h.target;
     if (t.kind === "alias") return t.alias;
@@ -35,9 +42,14 @@
                 class:selected={shownUid === c.uid}
                 role="button"
                 tabindex="0"
-                onclick={() => (app.view = { kind: "conn", uid: c.uid })}
+                title={`${c.label} — session ${c.sessionName}`}
+                onclick={() => showConn(c.uid)}
                 onkeydown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") app.view = { kind: "conn", uid: c.uid };
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    showConn(c.uid);
+                  }
                 }}
               >
                 <StatusDot status={c.status} />
@@ -45,9 +57,9 @@
                 <span class="meta">{c.sessionName}</span>
                 <button
                   type="button"
-                  class="icon-btn"
-                  title={c.status === "disconnected" || c.status === "error" ? "Close" : "Disconnect"}
-                  aria-label="Disconnect"
+                  class="icon-btn hover-only"
+                  title={c.status === "disconnected" || c.status === "error" ? "Close" : "Disconnect (the tmux session keeps running)"}
+                  aria-label={c.status === "disconnected" || c.status === "error" ? "Close" : "Disconnect"}
                   onclick={(e) => {
                     e.stopPropagation();
                     void app.close(c.uid);
@@ -81,6 +93,7 @@
                 type="button"
                 class="item"
                 class:selected={selectedHostId === h.id}
+                title={h.name}
                 onclick={() => (app.view = { kind: "host", hostId: h.id })}
               >
                 <span class="glyph" aria-hidden="true">›_</span>
@@ -101,7 +114,7 @@
                 class:selected={selectedHostId === h.id}
                 role="button"
                 tabindex="0"
-                title={describe(h)}
+                title={`${h.name} — ${describe(h)}`}
                 onclick={() => (app.view = { kind: "host", hostId: h.id })}
                 onkeydown={(e) => {
                   if (e.key === "Enter" || e.key === " ") app.view = { kind: "host", hostId: h.id };
@@ -119,7 +132,7 @@
       {/if}
 
       {#if app.hostsLoaded && app.hosts.length === 0 && !app.hostsError}
-        <p class="hint">No hosts in ~/.ssh/config yet. Add one with “New connection”.</p>
+        <p class="hint">No hosts yet. Hosts from ~/.ssh/config show up here; add others with “New connection”.</p>
       {/if}
     </section>
   </div>
@@ -224,8 +237,15 @@
     white-space: nowrap;
   }
   .meta {
+    flex: 0 1 auto;
+    max-width: 38%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--text-3);
-    font-size: 12px;
+    font-family: var(--mono);
+    font-size: 11px;
   }
   .glyph {
     width: 16px;
@@ -243,9 +263,17 @@
     visibility: hidden;
   }
   .item:hover :global(.hover-only),
+  .item.selected :global(.hover-only),
   .item :global(.hover-only.armed),
   .item :global(.hover-only:focus-visible) {
     visibility: visible;
+  }
+  .icon-btn {
+    flex: none;
+  }
+  .icon-btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -1px;
   }
   .icon-btn {
     border: none;

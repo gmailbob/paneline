@@ -1,7 +1,7 @@
 // Application state: hosts, open connections (several at once, one shown), per-pane mode
 // (composer vs raw) and the glue between backend events, the terminal registry and the UI.
 import type { ConnStatus, ConnTarget, HostEntry, LayoutEvent, PaneInfo, StateEvent, TmuxAction, WindowInfo } from "$lib/api";
-import { api, events, initBackend, mockMode } from "$lib/backend";
+import { api, events, initBackend, mockScenario } from "$lib/backend";
 import { terminals } from "$lib/terminals";
 
 export interface Conn {
@@ -144,7 +144,7 @@ class AppStore {
       events.onLayout((e) => this.onLayout(e)),
     ]);
     await this.refreshHosts();
-    if (mockMode && this.hosts[0]) await this.connect(this.hosts[0], "main");
+    if (mockScenario) await mockScenario();
   }
 
   async refreshHosts(): Promise<void> {
