@@ -85,7 +85,12 @@ impl Manager {
             if submit {
                 cmds.extend(protocol::send_keys_commands(pane_id, b"\r", 1));
             }
-            return conn.exec_lines(cmds).await;
+            let r = conn.exec_lines(cmds).await;
+            if r.is_err() {
+                // paste-buffer -d deletes only on success; don't leave the text on the server.
+                let _ = conn.exec_lines(vec![format!("delete-buffer -b {buf}")]).await;
+            }
+            return r;
         }
         conn.send_bytes(pane_id, &protocol::input_bytes(text, false, submit)).await
     }
@@ -124,7 +129,7 @@ impl Manager {
                 check_window(window_id)?;
                 let arg = protocol::window_name_arg(name)
                     .ok_or_else(|| AppError::Invalid("window name must be non-empty, without control characters".into()))?;
-                format!("rename-window -t {window_id} {arg}")
+                format!("rename-window -t {window_id} -- {arg}") // `--`: a name like "-t@0" is not flags
             }
         };
         let sess = self.conn(conn_id)?.live()?;

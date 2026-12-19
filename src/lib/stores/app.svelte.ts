@@ -46,6 +46,11 @@ export function activePane(c: Conn): PaneInfo | undefined {
   return w?.panes.find((p) => p.active) ?? w?.panes[0];
 }
 
+
+type SendItem =
+  | { kind: "raw"; paneId: string; data: string }
+  | { kind: "job"; run: () => Promise<void>; resolve: () => void; reject: (e: unknown) => void };
+
 class AppStore {
   hosts = $state<HostEntry[]>([]);
   hostsError = $state<string | null>(null);
@@ -133,9 +138,7 @@ class AppStore {
         }
       },
       redirectToComposer: () => this.focusComposer(),
-      onData: (connId, paneId, data) => {
-        api.sendRaw(connId, paneId, data).catch((e) => this.flash(errText(e)));
-      },
+      onData: (connId, paneId, data) => this.queueRaw(connId, paneId, data),
     };
     await Promise.all([
       events.onOutput((e) => terminals.output(e.connId, e.paneId, e.dataB64)),
@@ -353,7 +356,8 @@ class AppStore {
     // which adds bracketed-paste markers only if the pane's program asked for them.
     const bracketed = !short;
     try {
-      await api.sendInput(c.id, p.id, text, bracketed, true);
+      const connId = c.id, paneId = p.id;
+      await this.queueJob(connId, () => api.sendInput(connId, paneId, text, bracketed, true));
     } catch (e) {
       this.flash(errText(e));
       return false;
@@ -372,7 +376,61 @@ class AppStore {
     const c = this.shown;
     const p = c && activePane(c);
     if (!c?.id || !p || c.status !== "connected") return;
-    api.sendRaw(c.id, p.id, data).catch((e) => this.flash(errText(e)));
+    this.queueRaw(c.id, p.id, data);
+  }
+
+  // ---- ordered input ----
+  // Tauri runs commands concurrently, so two un-awaited sends can reach tmux in either
+  // order. Every send for a connection goes through one queue. While a send is in flight,
+  // further raw keys for the same pane are merged into one chunk, so typing in raw mode
+  // never waits a round trip per key and keys always arrive in order.
+  private sendQueues = new Map<string, SendItem[]>();
+  private sendBusy = new Set<string>();
+
+  private queueRaw(connId: string, paneId: string, data: string): void {
+    const q = this.sendQueues.get(connId) ?? [];
+    const last = q[q.length - 1];
+    if (last?.kind === "raw" && last.paneId === paneId) last.data += data;
+    else q.push({ kind: "raw", paneId, data });
+    this.sendQueues.set(connId, q);
+    void this.pump(connId);
+  }
+
+  private queueJob(connId: string, run: () => Promise<void>): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const q = this.sendQueues.get(connId) ?? [];
+      q.push({ kind: "job", run, resolve, reject });
+      this.sendQueues.set(connId, q);
+      void this.pump(connId);
+    });
+  }
+
+  private async pump(connId: string): Promise<void> {
+    if (this.sendBusy.has(connId)) return;
+    this.sendBusy.add(connId);
+    try {
+      for (;;) {
+        const item = this.sendQueues.get(connId)?.shift();
+        if (!item) break;
+        if (item.kind === "raw") {
+          try {
+            await api.sendRaw(connId, item.paneId, item.data);
+          } catch (e) {
+            this.flash(errText(e));
+          }
+        } else {
+          try {
+            await item.run();
+            item.resolve();
+          } catch (e) {
+            item.reject(e);
+          }
+        }
+      }
+    } finally {
+      this.sendBusy.delete(connId);
+      if (!this.sendQueues.get(connId)?.length) this.sendQueues.delete(connId);
+    }
   }
 
   /** Whether the shown pane wants application-cursor arrow keys (ESC O A instead of ESC [ A). */

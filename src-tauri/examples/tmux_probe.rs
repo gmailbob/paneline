@@ -2,8 +2,11 @@
 //!
 //!   cd src-tauri && cargo run --example tmux_probe [-- <ssh alias> [<session>]]
 //!
-//! Defaults: alias `c8gn`, session `paneline-dev`. Exits non-zero on failure.
-//! Also kills the local ssh process once to prove reconnect + re-restore.
+//! Defaults: alias `c8gn`, session `paneline-probe`. Exits non-zero on failure.
+//! Also kills the local ssh process once to prove reconnect + re-restore, pastes into
+//! `cat > /tmp/pl-paste-test.txt` and compares the file byte for byte (then removes it), and
+//! ends by killing the session from another ssh (=> `disconnected`, no reconnect).
+//! The session is killed on exit, pass or fail: don't point it at a session you use.
 //! OWNER: agent "tmux".
 use base64::Engine as _;
 use paneline_lib::tmux::{EventSink, Manager};
@@ -148,6 +151,48 @@ async fn echo_roundtrip(mgr: &Manager, rec: &Rec, id: &str, pane: &str, word: &s
     Ok(())
 }
 
+/// `ssh <alias> <args...>` (a second, independent connection), stdout.
+fn remote(alias: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = std::process::Command::new("ssh").args(["-o", "BatchMode=yes", alias, "--"]).args(args).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!("ssh {alias} {args:?}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(out.stdout)
+}
+
+const PASTE_FILE: &str = "/tmp/pl-paste-test.txt";
+
+/// Bracketed paste via set-buffer (octal escapes) + paste-buffer -p into `cat > file`.
+async fn paste_test(mgr: &Manager, rec: &Rec, alias: &str, id: &str, pane: &str) -> Result<(), String> {
+    let text = "line 1: \"double\" and 'single' quotes, $HOME ${x} $(id) `id`\nline 2: # not a comment; back\\slash \\n \\101 %s %% ~ {a} [b]\nline 3: caf\u{e9} \u{2713} \u{65e5}\u{672c} \u{1f600}\n";
+    let from = rec.len();
+    mgr.send_input(id, pane, &format!("cat > {PASTE_FILE}"), false, true).await.map_err(|e| e.to_string())?;
+    let start = Instant::now();
+    while !output_text(rec, from, pane).contains("\n") {
+        if start.elapsed() > Duration::from_secs(10) {
+            return Err("cat did not start".into());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(700)).await; // let bash hand the tty to cat (bracketed paste off)
+    mgr.send_input(id, pane, text, true, false).await.map_err(|e| e.to_string())?;
+    mgr.send_raw(id, pane, "\x04").await.map_err(|e| e.to_string())?;
+    let mut got = Vec::new();
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        got = remote(alias, &["cat", PASTE_FILE]).unwrap_or_default();
+        if got.len() >= text.len() {
+            break;
+        }
+    }
+    remote(alias, &["rm", "-f", PASTE_FILE])?;
+    if got != text.as_bytes() {
+        return Err(format!("pasted file differs:\n want {:?}\n got  {:?}", text, String::from_utf8_lossy(&got)));
+    }
+    println!("  ok: {} bytes pasted (quotes, $, #, backslash, non-ASCII) arrived byte-exact; {PASTE_FILE} removed", got.len());
+    Ok(())
+}
+
 fn ssh_running(session: &str) -> bool {
     std::process::Command::new("pgrep")
         .args(["-f", &format!("tmux -C new-session -A -s {session}$")])
@@ -198,6 +243,8 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
 
     println!("== send_input");
     echo_roundtrip(&mgr, &rec, &id, &pane, "hello-from-paneline").await?;
+    echo_roundtrip(&mgr, &rec, &id, &pane, "typed-caf\u{e9}-\u{2713}").await?; // send-keys -H of UTF-8 bytes
+    paste_test(&mgr, &rec, alias, &id, &pane).await?;
     // composer-style bracketed multi-line paste + raw keys
     mgr.send_input(&id, &pane, "true \\\n  && echo multi-line-ok", true, true).await.map_err(|e| e.to_string())?;
     mgr.send_raw(&id, &pane, "echo raw-ok\r").await.map_err(|e| e.to_string())?;
@@ -217,10 +264,15 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
     }
     println!("  ok: restore contains the echoed line");
 
-    println!("== new window");
+    println!("== new window (with a hook whose reply block has flags 0)");
+    remote(alias, &["tmux", "set-hook", "-t", session, "after-new-window", "'set -q @paneline_probe 1'"])?;
     let n_before = layout_now(&rec).map(|l| l["windows"].as_array().unwrap().len()).unwrap_or(0);
     let from = rec.len();
-    mgr.action(&id, TmuxAction::NewWindow).await.map_err(|e| e.to_string())?;
+    // A restore pipelined right behind new-window: the hook's extra reply block must not be
+    // taken as the restore's first reply (that would shift every later reply by one).
+    let (nw, rs) = tokio::join!(mgr.action(&id, TmuxAction::NewWindow), mgr.request_restore(&id, &pane));
+    nw.map_err(|e| e.to_string())?;
+    rs.map_err(|e| format!("restore pipelined behind new-window: {e}"))?;
     let li = rec.wait(from, "layout with new window", Duration::from_secs(10), move |ev| {
         find_ev(ev, EV_LAYOUT, |l| l["windows"].as_array().unwrap().len() == n_before + 1)
     })
@@ -255,13 +307,13 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
     }
     println!("  ok: alternate=true, normal screen kept behind ESC[?1049h, alt screen on top, cursor ({},{})", r["cursorX"], r["cursorY"]);
     mgr.send_raw(&id, &new_p, "\r").await.map_err(|e| e.to_string())?;
-    mgr.action(&id, TmuxAction::RenameWindow { window_id: new_w.clone(), name: "probe's #win".into() }).await.map_err(|e| e.to_string())?;
+    mgr.action(&id, TmuxAction::RenameWindow { window_id: new_w.clone(), name: "-t@0 probe's #win".into() }).await.map_err(|e| e.to_string())?;
     let nw = new_w.clone();
     rec.wait(from, "renamed window", Duration::from_secs(10), move |ev| {
-        find_ev(ev, EV_LAYOUT, |l| l["windows"].as_array().unwrap().iter().any(|w| w["id"] == nw.as_str() && w["name"] == "probe's #win"))
+        find_ev(ev, EV_LAYOUT, |l| l["windows"].as_array().unwrap().iter().any(|w| w["id"] == nw.as_str() && w["name"] == "-t@0 probe's #win"))
     })
     .await?;
-    println!("  ok: renamed (quote + # escaping)");
+    println!("  ok: renamed (leading -, quote + # escaping)");
     if mgr.action(&id, TmuxAction::SelectWindow { window_id: "@99999".into() }).await.is_ok() {
         return Err("select of a missing window succeeded".into());
     }
@@ -311,6 +363,27 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
         return Err("reconnected after disconnect".into());
     }
     println!("  ok: disconnected, ssh gone, no reconnect");
+
+    println!("== session killed on the server (%exit)");
+    let from = rec.len();
+    let id = mgr.connect(ConnTarget::Alias { alias: alias.into() }, session.into()).await.map_err(|e| e.to_string())?;
+    let ci = rec.wait(from, "connected", Duration::from_secs(20), state_is("connected")).await?;
+    wait_layout_and_restores(&rec, ci, "attach").await?;
+    let from = rec.len();
+    remote(alias, &["tmux", "kill-session", "-t", &format!("={session}")])?;
+    let di = rec.wait(from, "disconnected", Duration::from_secs(10), state_is("disconnected")).await?;
+    println!("  ok: disconnected: {}", rec.get(di).1["message"]);
+    if mgr.send_raw(&id, "%0", "x").await.is_ok() {
+        return Err("send after %exit succeeded".into());
+    }
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    if rec.events.lock().unwrap()[from..].iter().any(|(n, p)| n == EV_STATE && p["status"] == "reconnecting") {
+        return Err("reconnected (re-created the session) after it was killed".into());
+    }
+    if ssh_running(session) {
+        return Err("ssh still running after %exit".into());
+    }
+    println!("  ok: no reconnect, ssh gone");
     Ok(())
 }
 
@@ -322,8 +395,12 @@ fn layout_now(rec: &Rec) -> Option<Value> {
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let alias = args.get(1).cloned().unwrap_or_else(|| "c8gn".into());
-    let session = args.get(2).cloned().unwrap_or_else(|| "paneline-dev".into());
-    match run(&alias, &session).await {
+    let session = args.get(2).cloned().unwrap_or_else(|| "paneline-probe".into());
+    let result = run(&alias, &session).await;
+    // Always leave the server clean (exact-match target; "no such session" is fine).
+    let _ = remote(&alias, &["tmux", "kill-session", "-t", &format!("={session}")]);
+    let _ = remote(&alias, &["rm", "-f", PASTE_FILE]);
+    match result {
         Ok(()) => println!("PROBE PASSED"),
         Err(e) => {
             eprintln!("PROBE FAILED: {e}");

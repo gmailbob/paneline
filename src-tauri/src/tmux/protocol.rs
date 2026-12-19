@@ -19,6 +19,10 @@ pub struct Reply {
     pub num: u64,
     /// false for `%error`.
     pub ok: bool,
+    /// Guard flags: 1 = a command this client wrote to stdin; 0 = anything else that ran for
+    /// this client (the initial `new-session`, and hook commands such as a user's
+    /// `set-hook after-new-window ...`). Only flags=1 replies belong to our FIFO.
+    pub flags: u32,
     /// Body lines without the trailing `\n`, raw bytes.
     pub lines: Vec<Vec<u8>>,
 }
@@ -86,7 +90,16 @@ pub enum Item {
 /// Groups lines into replies and notifications. Feed it one line at a time (without `\n`).
 #[derive(Debug, Default)]
 pub struct Parser {
-    block: Option<(u64, Vec<Vec<u8>>)>,
+    block: Option<Block>,
+}
+
+#[derive(Debug)]
+struct Block {
+    num: u64,
+    flags: u32,
+    /// `<time> <num> <flags>` of the `%begin`
+    guard: Vec<u8>,
+    lines: Vec<Vec<u8>>,
 }
 
 impl Parser {
@@ -101,33 +114,34 @@ impl Parser {
 
     pub fn feed(&mut self, line: &[u8]) -> Option<Item> {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
-        if let Some((num, body)) = &mut self.block {
+        if let Some(b) = &mut self.block {
+            // tmux writes the same `<time> <num> <flags>` on %begin and its %end/%error; a body
+            // line (e.g. captured pane text) only ends the block if it repeats all three.
             for (tag, ok) in [(&b"%end "[..], true), (&b"%error "[..], false)] {
-                if let Some(rest) = line.strip_prefix(tag)
-                    && guard_num(rest).unwrap_or(u64::MAX) == *num
-                {
-                    let (num, lines) = self.block.take().unwrap();
-                    return Some(Item::Reply(Reply { num, ok, lines }));
+                if line.strip_prefix(tag).is_some_and(|rest| rest == b.guard.as_slice()) {
+                    let Block { num, flags, lines, .. } = self.block.take().unwrap();
+                    return Some(Item::Reply(Reply { num, ok, flags, lines }));
                 }
             }
-            body.push(line.to_vec());
+            b.lines.push(line.to_vec());
             return None;
         }
         if let Some(rest) = line.strip_prefix(b"%begin ") {
-            // An unparsable number (never seen with real tmux) only matches an unparsable %end.
-            self.block = Some((guard_num(rest).unwrap_or(u64::MAX), Vec::new()));
+            let (num, flags) = guard_fields(rest).unwrap_or((u64::MAX, 1));
+            self.block = Some(Block { num, flags, guard: rest.to_vec(), lines: Vec::new() });
             return None;
         }
         Some(Item::Notify(parse_notification(line)))
     }
 }
 
-/// `<time> <num> <flags>` -> num
-fn guard_num(rest: &[u8]) -> Option<u64> {
+/// `<time> <num> <flags>` -> (num, flags). Missing/unparsable flags count as 1 (ours).
+fn guard_fields(rest: &[u8]) -> Option<(u64, u32)> {
     let s = std::str::from_utf8(rest).ok()?;
     let mut it = s.split(' ');
     let _time = it.next()?;
-    it.next()?.parse().ok()
+    let num = it.next()?.parse().ok()?;
+    Some((num, it.next().and_then(|f| f.parse().ok()).unwrap_or(1)))
 }
 
 /// Decode tmux's `\ooo` escapes to raw bytes. Malformed escapes are kept literally.
@@ -474,7 +488,9 @@ pub fn dq_octal(data: &[u8]) -> String {
 /// `paste-buffer -p`, so tmux adds bracketed-paste markers only if the program in the
 /// pane enabled them. paste-buffer turns LF into CR itself.
 pub fn paste_commands(pane: &str, text: &str, buffer: &str, chunk: usize) -> Vec<String> {
-    let body = text.replace("\r\n", "\n");
+    // NUL can't go through set-buffer: tmux 3.6a accepts "\000" but silently ends the
+    // argument there, dropping the rest of the chunk. Terminals drop NUL on paste anyway.
+    let body = text.replace("\r\n", "\n").replace('\0', "");
     let mut cmds: Vec<String> = Vec::new();
     for (i, c) in body.as_bytes().chunks(chunk.max(1)).enumerate() {
         let flag = if i == 0 { "" } else { "-a " };
@@ -519,6 +535,8 @@ mod tests {
             "paste-buffer -p -d -b pl-1 -t %3".to_string(),
         ]);
         assert!(paste_commands("%3", "", "pl-1", 3).is_empty());
+        assert_eq!(paste_commands("%3", "a\0b", "pl-1", 8)[0], "set-buffer -b pl-1 \"ab\"");
+        assert!(paste_commands("%3", "\0", "pl-1", 8).is_empty());
     }
 
     fn feed_all(p: &mut Parser, lines: &[&[u8]]) -> Vec<Item> {
@@ -550,6 +568,7 @@ mod tests {
                 b"0: bash* (1 panes) [80x24]",
                 b"%output %0 not a notification inside a block",
                 b"%end 1797640415 999 1", // different number: body
+                b"%end 1797640416 277 1", // same number, different time: body
                 b"%end 1797640415 277 1",
                 b"%output %1 x",
                 b"%begin 1797640415 278 1",
@@ -558,14 +577,14 @@ mod tests {
             ],
         );
         assert_eq!(items.len(), 6);
-        assert_eq!(items[0], Item::Reply(Reply { num: 271, ok: true, lines: vec![] }));
+        assert_eq!(items[0], Item::Reply(Reply { num: 271, ok: true, flags: 0, lines: vec![] }));
         assert_eq!(items[1], Item::Notify(Notification::WindowAdd { window: "@0".into() }));
         assert_eq!(items[2], Item::Notify(Notification::Output { pane: "%0".into(), data: b"hi\r\n".to_vec() }));
         match &items[3] {
             Item::Reply(r) => {
                 assert!(r.ok);
-                assert_eq!(r.num, 277);
-                assert_eq!(r.lines.len(), 3);
+                assert_eq!((r.num, r.flags), (277, 1));
+                assert_eq!(r.lines.len(), 4);
                 assert_eq!(r.lines[1], b"%output %0 not a notification inside a block");
             }
             x => panic!("{x:?}"),
@@ -582,10 +601,19 @@ mod tests {
     }
 
     #[test]
+    fn hook_reply_has_flags_zero() {
+        // tmux 3.6a with `set-hook after-new-window ...`: our new-window (flags 1), then the hook's block (flags 0).
+        let mut p = Parser::new();
+        let items = feed_all(&mut p, &[b"%begin 9 278 1", b"%end 9 278 1", b"%begin 9 279 0", b"%end 9 279 0"]);
+        let flags: Vec<u32> = items.iter().map(|i| match i { Item::Reply(r) => r.flags, _ => 99 }).collect();
+        assert_eq!(flags, vec![1, 0]);
+    }
+
+    #[test]
     fn empty_body_lines_kept() {
         let mut p = Parser::new();
         let items = feed_all(&mut p, &[b"%begin 1 5 1", b"", b"a", b"", b"%end 1 5 1"]);
-        assert_eq!(items, vec![Item::Reply(Reply { num: 5, ok: true, lines: vec![vec![], b"a".to_vec(), vec![]] })]);
+        assert_eq!(items, vec![Item::Reply(Reply { num: 5, ok: true, flags: 1, lines: vec![vec![], b"a".to_vec(), vec![]] })]);
     }
 
     #[test]

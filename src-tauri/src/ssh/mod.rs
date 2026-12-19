@@ -45,16 +45,25 @@ pub fn base_options() -> Vec<String> {
 /// Destination arguments for a target, i.e. everything after `ssh <base_options>`
 /// and before `--`. Alias -> [alias]; Manual -> [-l user, -p port, -i id, -J jump, -o k=v..., host].
 pub fn target_args(target: &ConnTarget) -> AppResult<Vec<String>> {
+    // Targets also arrive straight from the UI / connections.json (not only via `parse`), so
+    // every value is checked here: no control characters (newlines would start a new
+    // ssh_config line inside `-o`), no whitespace in host names.
+    let bad = |s: &str| s.chars().any(char::is_control);
+    let bad_host = |h: &str| h.is_empty() || h.starts_with('-') || bad(h) || h.contains(char::is_whitespace);
     match target {
         ConnTarget::Alias { alias } => {
-            if alias.is_empty() || alias.starts_with('-') {
+            if bad_host(alias) {
                 return Err(AppError::Invalid(format!("bad host alias: {alias:?}")));
             }
             Ok(vec![alias.clone()])
         }
         ConnTarget::Manual { host, user, port, identity_file, proxy_jump, options } => {
-            if host.is_empty() || host.starts_with('-') {
+            if bad_host(host) {
                 return Err(AppError::Invalid(format!("bad host: {host:?}")));
+            }
+            let values = [user.as_deref(), identity_file.as_deref(), proxy_jump.as_deref()];
+            if let Some(v) = values.into_iter().flatten().chain(options.iter().map(|(_, v)| v.as_str())).find(|v| bad(v)) {
+                return Err(AppError::Invalid(format!("control character in ssh argument: {v:?}")));
             }
             let mut a = Vec::new();
             if let Some(u) = user { a.push("-l".into()); a.push(u.clone()); }
@@ -145,3 +154,32 @@ pub async fn test_connection(target: &ConnTarget) -> AppResult<TestResult> {
 
 pub use store::Store;
 pub type Saved = SavedConnection;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manual(host: &str, user: Option<&str>, options: Vec<(&str, &str)>) -> ConnTarget {
+        ConnTarget::Manual {
+            host: host.into(),
+            user: user.map(Into::into),
+            port: None,
+            identity_file: None,
+            proxy_jump: None,
+            options: options.into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
+        }
+    }
+
+    #[test]
+    fn target_args_validates_every_value() {
+        assert_eq!(target_args(&manual("h", Some("bob"), vec![("Port", "22")])).unwrap(), ["-l", "bob", "-o", "Port=22", "h"]);
+        assert!(target_args(&manual("h", None, vec![("User", "x\nProxyCommand=touch /tmp/x")])).is_err());
+        assert!(target_args(&manual("h", Some("a\rb"), vec![])).is_err());
+        assert!(target_args(&manual("h", None, vec![("ProxyCommand", "x")])).is_err());
+        assert!(target_args(&manual("h x", None, vec![])).is_err());
+        assert!(target_args(&manual("-oProxyCommand=x", None, vec![])).is_err());
+        assert!(target_args(&ConnTarget::Alias { alias: "c8gn".into() }).is_ok());
+        assert!(target_args(&ConnTarget::Alias { alias: "a\nb".into() }).is_err());
+        assert!(target_args(&ConnTarget::Alias { alias: "".into() }).is_err());
+    }
+}

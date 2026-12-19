@@ -31,6 +31,8 @@ const BACKOFF: [Duration; 4] = [Duration::from_secs(1), Duration::from_secs(2), 
 const LAYOUT_DEBOUNCE: Duration = Duration::from_millis(75);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 const DETACH_GRACE: Duration = Duration::from_secs(2);
+/// An attach that lasted at least this long resets the reconnect backoff.
+const HEALTHY: Duration = Duration::from_secs(30);
 const SEND_KEYS_CHUNK: usize = 1024;
 const HISTORY_LINES: u32 = 2000;
 const CLOSED: &str = "connection closed";
@@ -132,6 +134,12 @@ fn check_replies(rs: Result<Vec<Reply>, String>, expect: usize) -> Result<Vec<Re
     Ok(rs)
 }
 
+/// One line, starting with a command name. tmux sends no reply at all for a blank or
+/// comment-only line (and detaches on an empty one), which would desync the FIFO.
+fn is_command_line(line: &str) -> bool {
+    line.starts_with(|c: char| c.is_ascii_lowercase()) && !line.contains(['\n', '\r'])
+}
+
 // ---------- session (one ssh process) ----------
 
 #[derive(Default)]
@@ -154,7 +162,7 @@ pub(crate) struct Session {
 
 impl Session {
     fn submit(&self, line: String, expect: usize, done: Completion) {
-        if line.contains('\n') || line.contains('\r') {
+        if !is_command_line(&line) {
             done(Err("invalid command".into()));
             return;
         }
@@ -309,17 +317,26 @@ pub(crate) fn refresh_client_cmd(cols: u16, rows: u16) -> String {
 
 struct Outcome {
     attached: bool,
+    /// Attached for at least `HEALTHY`.
+    healthy: bool,
+    /// tmux itself ended this client with a bare `%exit` (tmux 3.6a: the session was killed,
+    /// its last window closed, or the client was detached from elsewhere). Reconnecting would
+    /// silently create a new session (`new-session -A`) or fight the detach, so the supervisor
+    /// stops instead. `%exit <reason>` (e.g. "too far behind") still reconnects.
+    tmux_exit: bool,
     message: String,
 }
 
 /// Run one ssh + `tmux -C` process until it exits or `stop` is set.
 async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch::Receiver<bool>) -> Outcome {
-    let fail = |m: String| Outcome { attached: false, message: m };
+    let fail = |m: String| Outcome { attached: false, healthy: false, tmux_exit: false, message: m };
     if *stop_rx.borrow_and_update() {
         return fail("stopped".into());
     }
     let remote = format!("tmux -C new-session -A -s {}", conn.session);
-    let mut cmd = match crate::ssh::build_command(target, &[], &remote) {
+    // -T: never a pty, even with `RequestTTY force` in the user's config (a pty would echo our
+    // commands back and turn LF into CRLF, breaking the control-mode stream).
+    let mut cmd = match crate::ssh::build_command(target, &["-T"], &remote) {
         Ok(c) => c,
         Err(e) => return fail(e.to_string()),
     };
@@ -365,6 +382,7 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
     let mut buf: Vec<u8> = Vec::new();
     let mut initial_done = false;
     let mut attached = false;
+    let mut attached_at: Option<tokio::time::Instant> = None;
     let mut initial_error: Option<String> = None;
     let mut exit_reason: Option<String> = None;
     let mut stopping = false;
@@ -397,6 +415,7 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
                     initial_done = true;
                     if r.ok {
                         attached = true;
+                        attached_at = Some(tokio::time::Instant::now());
                         *lock(&conn.live) = Some(sess.clone());
                         conn.emit_state(ConnStatus::Connected, None);
                         if let Some((c, r)) = *lock(&conn.size) {
@@ -406,13 +425,14 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
                     } else {
                         initial_error = Some(r.text());
                     }
-                } else {
+                } else if r.flags != 0 {
                     complete_reply(&pending, r);
                 }
+                // flags 0 after attach: a hook's command (e.g. `set-hook after-new-window`), not ours.
             }
             Some(Item::Notify(n)) => match n {
                 Notification::Output { pane, data } | Notification::ExtendedOutput { pane, data } => sess.on_output(pane, data),
-                Notification::Exit { reason } => exit_reason = reason,
+                Notification::Exit { reason } => exit_reason = Some(reason.unwrap_or_default()),
                 Notification::Pause { pane } if protocol::is_pane_id(&pane) => {
                     sess.submit(format!("refresh-client -A '{pane}:continue'"), 1, Box::new(|_| {}));
                 }
@@ -446,16 +466,22 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
     };
     let message = if let Some(e) = initial_error.filter(|e| !e.is_empty()) {
         e
+    } else if let Some(r) = exit_reason.as_deref() {
+        // before stderr, which may only hold ssh warnings ("Permanently added ... to known hosts")
+        if r.is_empty() {
+            "the tmux session ended (closed or killed on the server) or was detached elsewhere".to_string()
+        } else {
+            format!("tmux exited: {r}")
+        }
     } else if !err.is_empty() {
         err
-    } else if let Some(r) = exit_reason {
-        format!("tmux exited: {r}")
     } else if let Some(st) = status.filter(|_| !stopping) {
         format!("{CLOSED} (ssh {st})")
     } else {
         CLOSED.to_string()
     };
-    Outcome { attached, message }
+    let healthy = attached_at.is_some_and(|t| t.elapsed() >= HEALTHY);
+    Outcome { attached, healthy, tmux_exit: attached && exit_reason.as_deref() == Some(""), message }
 }
 
 // ---------- connection (survives reconnects) ----------
@@ -543,10 +569,15 @@ pub(crate) async fn supervise(conn: Arc<Conn>, target: ConnTarget, conns: ConnMa
         }
         if out.attached {
             ever_attached = true;
-            attempt = 0;
+        }
+        if out.healthy {
+            attempt = 0; // a brief attach (flapping link) keeps backing off
         }
         if !ever_attached {
             break (ConnStatus::Error, Some(out.message));
+        }
+        if out.tmux_exit {
+            break (ConnStatus::Disconnected, Some(out.message));
         }
         conn.emit_state(ConnStatus::Reconnecting, Some(out.message));
         let delay = BACKOFF[attempt.min(BACKOFF.len() - 1)];
@@ -566,7 +597,7 @@ mod tests {
     use super::*;
 
     fn reply(num: u64, ok: bool, body: &str) -> Reply {
-        Reply { num, ok, lines: if body.is_empty() { vec![] } else { vec![body.as_bytes().to_vec()] } }
+        Reply { num, ok, flags: 1, lines: if body.is_empty() { vec![] } else { vec![body.as_bytes().to_vec()] } }
     }
 
     fn push(q: &Mutex<PendingQ>, expect: usize) -> oneshot::Receiver<Result<Vec<Reply>, String>> {
@@ -605,6 +636,14 @@ mod tests {
         assert_eq!(a.try_recv().unwrap().unwrap_err(), CLOSED);
         assert!(lock(&q).closed);
         assert_eq!(check_replies(Ok(vec![]), 1).unwrap_err(), "tmux: missing reply");
+    }
+
+    #[test]
+    fn only_command_lines_are_sent() {
+        assert!(is_command_line("display -p x"));
+        for l in ["", "   ", "# comment", " display -p x", "a\nb", "send-keys x\r", "%begin"] {
+            assert!(!is_command_line(l), "{l:?}");
+        }
     }
 
     #[test]
