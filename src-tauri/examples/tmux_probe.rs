@@ -195,7 +195,7 @@ async fn paste_test(mgr: &Manager, rec: &Rec, alias: &str, id: &str, pane: &str)
 
 fn ssh_running(session: &str) -> bool {
     std::process::Command::new("pgrep")
-        .args(["-f", &format!("tmux -C new-session -A -s {session}$")])
+        .args(["-f", &format!("tmux -C new-session -A -s {session}'?$")])
         .output()
         .map(|o| !o.stdout.is_empty())
         .unwrap_or(false)
@@ -321,7 +321,7 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
 
     println!("== reconnect (killing local ssh)");
     let from = rec.len();
-    let killed = std::process::Command::new("pkill").args(["-f", &format!("tmux -C new-session -A -s {session}$")]).status().map_err(|e| e.to_string())?;
+    let killed = std::process::Command::new("pkill").args(["-f", &format!("tmux -C new-session -A -s {session}'?$")]).status().map_err(|e| e.to_string())?;
     if !killed.success() {
         return Err("pkill found no ssh process".into());
     }

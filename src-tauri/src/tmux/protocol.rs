@@ -444,6 +444,21 @@ pub fn send_keys_commands(pane: &str, data: &[u8], chunk: usize) -> Vec<String> 
         .collect()
 }
 
+/// Remote command for one connection. POSIX sh (wrapped in `sh -c` so the login shell
+/// doesn't matter). Prefers a user-installed tmux in ~/.local/bin, and fails with a clear
+/// message (on stderr, shown verbatim by the UI) when tmux is missing or older than 3.0,
+/// whose control mode lacks the commands and formats Paneline uses.
+/// `session` must already be validated with `is_valid_session` (no quotes or spaces).
+pub fn attach_command(session: &str) -> String {
+    format!(
+        "sh -c 'PATH=\"$HOME/.local/bin:$PATH\"; \
+v=$(tmux -V 2>/dev/null) || {{ echo \"Paneline: tmux is not installed on this host.\" >&2; exit 97; }}; \
+case \"$v\" in \"tmux 0.\"*|\"tmux 1.\"*|\"tmux 2.\"*) \
+echo \"Paneline: $v on this host is too old. Paneline needs tmux 3.0 or newer (tested with 3.6a).\" >&2; exit 98;; esac; \
+exec tmux -C new-session -A -s {session}'"
+    )
+}
+
 pub fn is_pane_id(s: &str) -> bool {
     s.len() > 1 && s.starts_with('%') && s[1..].bytes().all(|b| b.is_ascii_digit())
 }
@@ -524,6 +539,14 @@ pub fn input_bytes(text: &str, bracketed: bool, submit: bool) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attach_command_shape() {
+        let c = attach_command("main");
+        assert!(c.starts_with("sh -c '") && c.ends_with("exec tmux -C new-session -A -s main'"));
+        assert_eq!(c.matches('\'').count(), 2, "only the outer single quotes");
+        assert!(c.contains("tmux 1.") && c.contains("$HOME/.local/bin"));
+    }
 
     #[test]
     fn paste_commands_quote_and_chunk() {

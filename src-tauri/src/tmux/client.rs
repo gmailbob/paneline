@@ -333,7 +333,7 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
     if *stop_rx.borrow_and_update() {
         return fail("stopped".into());
     }
-    let remote = format!("tmux -C new-session -A -s {}", conn.session);
+    let remote = protocol::attach_command(&conn.session);
     // -T: never a pty, even with `RequestTTY force` in the user's config (a pty would echo our
     // commands back and turn LF into CRLF, breaking the control-mode stream).
     let mut cmd = match crate::ssh::build_command(target, &["-T"], &remote) {
