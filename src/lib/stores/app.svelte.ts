@@ -471,10 +471,13 @@ class AppStore {
   }
 
   /** Send a composer line to the shown connection's active pane. */
-  async send(text: string): Promise<boolean> {
+  async send(raw: string): Promise<boolean> {
     const c = this.shown;
     const p = c && activePane(c);
     if (!c?.id || !p || c.status !== "connected") return false;
+    // Trailing newlines/spaces would land in the program's input (e.g. an extra line in
+    // Claude Code's prompt) before the Enter; Send means "this, then Enter".
+    const text = raw.replace(/\s+$/, "");
     const short = !text.includes("\n") && text.length <= 200;
     // Long or multi-line text goes as a paste: the backend uses tmux `paste-buffer -p`,
     // which adds bracketed-paste markers only if the pane's program asked for them.

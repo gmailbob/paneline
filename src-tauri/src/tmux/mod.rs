@@ -22,6 +22,10 @@ pub const DEFAULT_SESSION: &str = "paneline";
 
 /// Bytes of pasted text per `set-buffer` command (each byte may become 4 characters).
 const PASTE_CHUNK: usize = 4096;
+/// Gap between delivering composed text and the submitting Enter. Sent in the same burst, a
+/// TUI such as Claude Code reads text+CR as one paste and inserts a newline instead of
+/// submitting; a short pause makes the CR arrive as its own keypress.
+const SUBMIT_GAP: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// Abstraction over "emit an event to the UI" so the manager is testable without Tauri.
 pub trait EventSink: Send + Sync + 'static {
@@ -79,24 +83,31 @@ impl Manager {
     /// `bracketed` = deliver as a paste: via a tmux buffer and `paste-buffer -p`, so tmux
     /// adds bracketed-paste markers only when the pane's program enabled them (the UI
     /// can't know after a restore). Otherwise the text is typed as keys (`send-keys -H`).
-    /// `submit`: press Enter (CR) afterwards.
+    /// `submit`: press Enter (CR) afterwards, as a separate keypress after `SUBMIT_GAP`.
     pub async fn send_input(&self, conn_id: &str, pane_id: &str, text: &str, bracketed: bool, submit: bool) -> AppResult<()> {
         check_pane(pane_id)?;
         let conn = self.conn(conn_id)?;
-        if bracketed && !text.is_empty() {
-            let buf = format!("paneline-{}", uuid::Uuid::new_v4().simple());
-            let mut cmds = protocol::paste_commands(pane_id, text, &buf, PASTE_CHUNK);
+        if !text.is_empty() {
+            if bracketed {
+                let buf = format!("paneline-{}", uuid::Uuid::new_v4().simple());
+                let r = conn.exec_lines(protocol::paste_commands(pane_id, text, &buf, PASTE_CHUNK)).await;
+                if r.is_err() {
+                    // paste-buffer -d deletes only on success; don't leave the text on the server.
+                    let _ = conn.exec_lines(vec![format!("delete-buffer -b {buf}")]).await;
+                }
+                r?;
+            } else {
+                conn.send_bytes(pane_id, &protocol::input_bytes(text, false, false)).await?;
+            }
             if submit {
-                cmds.extend(protocol::send_keys_commands(pane_id, b"\r", 1));
+                // The await above returns once tmux has written the text to the pane.
+                tokio::time::sleep(SUBMIT_GAP).await;
             }
-            let r = conn.exec_lines(cmds).await;
-            if r.is_err() {
-                // paste-buffer -d deletes only on success; don't leave the text on the server.
-                let _ = conn.exec_lines(vec![format!("delete-buffer -b {buf}")]).await;
-            }
-            return r;
         }
-        conn.send_bytes(pane_id, &protocol::input_bytes(text, false, submit)).await
+        if submit {
+            conn.send_bytes(pane_id, b"\r").await?;
+        }
+        Ok(())
     }
 
     /// Raw keystroke data exactly as xterm.js `onData` produced it (may contain escapes).
