@@ -604,6 +604,10 @@ export function createMockBackend(): { api: Api; events: Events } {
       return copySettings();
     },
     setTrayStatus: async () => {},
+    notify: async (title: string, body: string) => {
+      console.info(`[notify] ${title}: ${body}`);
+    },
+    setAttentionCount: async () => {},
     setTerminalFont: async (font: string | null, size: number | null) => {
       await delay(40);
       if (font !== null && !/^[a-z0-9-]{1,40}$/.test(font))

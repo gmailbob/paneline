@@ -1,5 +1,6 @@
 // Application state: hosts, open connections (several at once, one shown), per-pane mode
 // (composer vs raw) and the glue between backend events, the terminal registry and the UI.
+import { untrack } from "svelte";
 import type {
   ConnStatus,
   ConnTarget,
@@ -14,6 +15,7 @@ import type {
 import { api, events, initBackend, mockScenario } from "$lib/backend";
 import { terminals } from "$lib/terminals";
 import { DEFAULT_THEME_ID, presetById, type TerminalPreset } from "$lib/themes";
+import { AlertScanner, type Alert } from "$lib/alerts";
 import {
   DEFAULT_FONT_ID,
   FONT_SIZE_DEFAULT,
@@ -110,6 +112,13 @@ class AppStore {
   notice = $state<string | null>(null);
   /** paneKey -> pane is on the alternate screen. */
   alt = $state<Record<string, boolean>>({});
+  /**
+   * `${conn uid}:${window id}` -> what happened in a window that isn't in view: "output" (new
+   * output) or "bell" (a bell / OSC 9 / OSC 777 notification). Cleared when the window is viewed.
+   */
+  attention = $state<Record<string, "output" | "bell">>({});
+  /** The Paneline window is visible and focused. */
+  appActive = $state(true);
   /** paneKey -> manual raw-mode choice; cleared on the next screen switch. */
   rawOverride = $state<Record<string, boolean>>({});
 
@@ -137,6 +146,8 @@ class AppStore {
     terminalFontSize: null,
   };
   private saving = new Set<keyof Settings>();
+  private scanners = new Map<string, AlertScanner>();
+  private lastNotified = new Map<string, number>();
 
   get shown(): Conn | undefined {
     const v = this.view;
@@ -158,6 +169,58 @@ class AppStore {
   /** Terminal font size in points. */
   get termFontSize(): number {
     return fontSize(this.settings.terminalFontSize);
+  }
+
+  /** Attention state of one window (see `attention`). */
+  windowAttention(c: Conn, windowId: string): "output" | "bell" | undefined {
+    return this.attention[`${c.uid}:${windowId}`];
+  }
+
+  /** Strongest attention state among a connection's windows. */
+  connAttention(c: Conn): "output" | "bell" | undefined {
+    let best: "output" | "bell" | undefined;
+    for (const w of c.windows) {
+      const a = this.attention[`${c.uid}:${w.id}`];
+      if (a === "bell") return a;
+      if (a) best = a;
+    }
+    return best;
+  }
+
+  /** Output from a pane: mark its window if it isn't in view; notify on a background bell. */
+  private onPaneOutput(
+    connId: string,
+    paneId: string,
+    bytes: Uint8Array,
+  ): void {
+    const pk = paneKey(connId, paneId);
+    let sc = this.scanners.get(pk);
+    if (!sc) this.scanners.set(pk, (sc = new AlertScanner()));
+    const alerts = sc.feed(bytes);
+    const c = this.conns.find((x) => x.id === connId);
+    const w = c?.windows.find((x) => x.panes.some((p) => p.id === paneId));
+    if (!c || !w) return;
+    const onScreen =
+      this.view.kind === "conn" && this.view.uid === c.uid && w.active;
+    const k = `${c.uid}:${w.id}`;
+    if (alerts.length > 0) {
+      if (onScreen && this.appActive) return;
+      if (this.attention[k] !== "bell") this.attention[k] = "bell";
+      this.notifyAlert(c, w.name, pk, alerts[alerts.length - 1]);
+    } else if (!onScreen && !this.attention[k]) {
+      this.attention[k] = "output";
+    }
+  }
+
+  /** One notification per pane per few seconds (a burst of bells is one event). */
+  private notifyAlert(c: Conn, windowName: string, pk: string, a: Alert): void {
+    const now = Date.now();
+    if (now - (this.lastNotified.get(pk) ?? 0) < 4000) return;
+    this.lastNotified.set(pk, now);
+    const where = `${c.label} · ${windowName}`;
+    const title = a.title ? `${a.title} — ${where}` : where;
+    const body = a.body ?? (a.title ? "" : "Needs your attention (bell)");
+    api.notify(title, body).catch(() => {});
   }
 
   get selectedHost(): HostEntry | undefined {
@@ -207,6 +270,26 @@ class AppStore {
     // The terminals follow the selected preset, including optimistic changes from the picker.
     $effect.root(() => {
       $effect(() => terminals.setTheme(this.termPreset.theme));
+      // Viewing a window clears its mark (once the app is in front).
+      $effect(() => {
+        const v = this.view;
+        if (v.kind !== "conn" || !this.appActive) return;
+        const c = this.conns.find((x) => x.uid === v.uid);
+        const w = c && activeWindow(c);
+        if (!c || !w) return;
+        const k = `${c.uid}:${w.id}`;
+        if (untrack(() => this.attention[k])) delete this.attention[k];
+      });
+      // Dock badge: windows that asked for attention.
+      $effect(() => {
+        const live = new Set(
+          this.conns.flatMap((c) => c.windows.map((w) => `${c.uid}:${w.id}`)),
+        );
+        const n = Object.entries(this.attention).filter(
+          ([k, v]) => v === "bell" && live.has(k),
+        ).length;
+        api.setAttentionCount(n).catch(() => {});
+      });
       // Menu-bar menu: "N connected".
       $effect(() => {
         const total = this.conns.length;
@@ -236,7 +319,17 @@ class AppStore {
       },
       redirectToComposer: () => this.focusComposer(),
       onData: (connId, paneId, data) => this.queueRaw(connId, paneId, data),
+      onOutput: (connId, paneId, bytes) =>
+        this.onPaneOutput(connId, paneId, bytes),
     };
+    const syncActive = () => {
+      this.appActive =
+        document.visibilityState === "visible" && document.hasFocus();
+    };
+    syncActive();
+    window.addEventListener("focus", syncActive);
+    window.addEventListener("blur", syncActive);
+    document.addEventListener("visibilitychange", syncActive);
     await Promise.all([
       events.onOutput((e) => terminals.output(e.connId, e.paneId, e.dataB64)),
       events.onRestore((e) => terminals.restore(e)),

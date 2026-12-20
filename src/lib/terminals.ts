@@ -32,6 +32,8 @@ export interface TerminalHooks {
   redirectToComposer(): void;
   /** Raw-mode keystrokes / data. */
   onData(connId: string, paneId: string, data: string): void;
+  /** Live output of a pane (not restores), for activity and bell detection. */
+  onOutput(connId: string, paneId: string, bytes: Uint8Array): void;
 }
 
 const MAX_PENDING = 2 * 1024 * 1024;
@@ -112,6 +114,7 @@ class TerminalRegistry {
     if (this.closed.has(connId)) return;
     const key = keyOf(connId, paneId);
     const bytes = b64ToBytes(dataB64);
+    this.hooks?.onOutput(connId, paneId, bytes);
     const entry = this.entries.get(key);
     if (entry) {
       entry.term.write(bytes);

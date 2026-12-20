@@ -197,6 +197,18 @@
               >
                 <StatusDot status={c.status} />
                 <span class="name">{c.label}</span>
+                {#if app.connAttention(c) && !(app.view.kind === "conn" && app.view.uid === c.uid)}
+                  {@const a = app.connAttention(c)}
+                  <span
+                    class="att {a}"
+                    title={a === "bell"
+                      ? "A window needs your attention"
+                      : "New output"}
+                    aria-label={a === "bell"
+                      ? "A window needs your attention"
+                      : "New output"}
+                  ></span>
+                {/if}
                 <span class="meta">{c.sessionName}</span>
                 <button
                   type="button"
@@ -421,6 +433,21 @@
     color: var(--text-3);
     font-family: var(--mono);
     font-size: 11px;
+  }
+  /* Attention marks: grey = new output, amber = bell / notification. */
+  .att {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .att.output {
+    background: var(--text-3);
+    opacity: 0.7;
+  }
+  .att.bell {
+    background: #f08c00;
+    box-shadow: 0 0 0 2px color-mix(in srgb, #f08c00 25%, transparent);
   }
   /* Host-kind badges: same rounded tile, different glyph and colour. */
   .badge {

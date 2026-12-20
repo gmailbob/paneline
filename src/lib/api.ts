@@ -137,6 +137,12 @@ export const api = {
   setTerminalTheme: (id: string | null) =>
     invoke<Settings>("set_terminal_theme", { id }),
   /** Terminal font id (slug, see fonts.ts) and size (10–20); null = default for either. */
+  /** macOS notification. */
+  notify: (title: string, body: string) =>
+    invoke<void>("notify", { title, body }),
+  /** Dock badge count (0 clears it). */
+  setAttentionCount: (count: number) =>
+    invoke<void>("set_attention_count", { count }),
   /** Menu-bar menu status line. */
   setTrayStatus: (connected: number, total: number) =>
     invoke<void>("set_tray_status", { connected, total }),

@@ -15,6 +15,7 @@ use tauri::{Manager as _, RunEvent, WindowEvent};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -62,6 +63,8 @@ pub fn run() {
             commands::set_terminal_theme,
             commands::set_terminal_font,
             commands::set_tray_status,
+            commands::notify,
+            commands::set_attention_count,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

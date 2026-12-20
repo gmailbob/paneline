@@ -172,6 +172,30 @@ pub fn set_terminal_theme(
     state.settings.update(|s| s.terminal_theme = id)
 }
 
+/// Post a macOS notification (a background pane rang the bell or sent OSC 9 / 777).
+#[tauri::command]
+pub fn notify(app: tauri::AppHandle, title: String, body: String) -> AppResult<()> {
+    use tauri_plugin_notification::NotificationExt as _;
+    let clip = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    app.notification()
+        .builder()
+        .title(clip(&title, 120))
+        .body(clip(&body, 400))
+        .show()
+        .map_err(|e| crate::error::AppError::Invalid(format!("notification failed: {e}")))
+}
+
+/// Dock badge: number of windows waiting for attention (0 clears it).
+#[tauri::command]
+pub fn set_attention_count(app: tauri::AppHandle, count: u32) -> AppResult<()> {
+    use tauri::Manager as _;
+    if let Some(w) = app.get_webview_window("main") {
+        w.set_badge_count((count > 0).then_some(i64::from(count)))
+            .map_err(|e| crate::error::AppError::Invalid(format!("badge failed: {e}")))?;
+    }
+    Ok(())
+}
+
 /// Status line of the menu-bar icon's menu: how many connections are up.
 #[tauri::command]
 pub fn set_tray_status(tray: State<'_, crate::tray::Tray>, connected: u32, total: u32) {

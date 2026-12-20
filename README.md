@@ -82,6 +82,11 @@ npm run check                                                 # (repo root) Svel
 - Closing the window doesn't quit: Paneline keeps running, and stays connected, in the Dock and
   the menu bar (the `>_` icon shows how many connections are up). Click the Dock icon or "Show
   Paneline" to bring it back; ⌘Q or "Quit Paneline" quits.
+- Background windows get a dot on their tab (and their connection in the sidebar): grey for new
+  output, amber when a program rings the bell or sends a notification (OSC 9 / OSC 777). An
+  amber one also posts a macOS notification and counts on the Dock badge. For Claude Code, pick
+  "Terminal bell" or "iTerm2" under `/config` → Notifications; iTerm2 style includes Claude's
+  message in the notification.
 - The app itself is light only; the terminal has 16 colour presets (palette button in the sidebar
   footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
   Gruvbox Light/Dark, Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light,
