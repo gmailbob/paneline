@@ -3,7 +3,7 @@
 // Palettes are the published ones of each theme: the 16 ANSI colours, background, foreground
 // and cursor as the theme ships them for terminals (One Light and Everforest map their editor
 // palettes onto ANSI). Selection colours are translucent so text stays readable under them.
-// A removed preset id (e.g. "github-light") falls back to the default through presetById.
+// A removed preset id (e.g. "github-light", "nord") falls back to the default through presetById.
 import type { ITheme } from "@xterm/xterm";
 
 export interface TerminalPreset {
@@ -469,33 +469,33 @@ export const PRESETS: readonly TerminalPreset[] = [
     },
   },
   {
-    // Nord (nordtheme.com terminal ports).
-    id: "nord",
-    name: "Nord",
+    // Ubuntu's terminal: aubergine background, Tango palette (iTerm2-Color-Schemes "Ubuntu").
+    id: "ubuntu",
+    name: "Ubuntu",
     isDark: true,
     theme: {
-      background: "#2e3440",
-      foreground: "#d8dee9",
-      cursor: "#d8dee9",
-      cursorAccent: "#2e3440",
-      selectionBackground: "rgba(76, 86, 106, 0.7)",
-      selectionInactiveBackground: "rgba(76, 86, 106, 0.4)",
-      black: "#3b4252",
-      red: "#bf616a",
-      green: "#a3be8c",
-      yellow: "#ebcb8b",
-      blue: "#81a1c1",
-      magenta: "#b48ead",
-      cyan: "#88c0d0",
-      white: "#e5e9f0",
-      brightBlack: "#4c566a",
-      brightRed: "#bf616a",
-      brightGreen: "#a3be8c",
-      brightYellow: "#ebcb8b",
-      brightBlue: "#81a1c1",
-      brightMagenta: "#b48ead",
-      brightCyan: "#8fbcbb",
-      brightWhite: "#eceff4",
+      background: "#300a24",
+      foreground: "#eeeeec",
+      cursor: "#ffffff",
+      cursorAccent: "#300a24",
+      selectionBackground: "rgba(238, 238, 236, 0.22)",
+      selectionInactiveBackground: "rgba(238, 238, 236, 0.12)",
+      black: "#2e3436",
+      red: "#cc0000",
+      green: "#4e9a06",
+      yellow: "#c4a000",
+      blue: "#3465a4",
+      magenta: "#75507b",
+      cyan: "#06989a",
+      white: "#d3d7cf",
+      brightBlack: "#555753",
+      brightRed: "#ef2929",
+      brightGreen: "#8ae234",
+      brightYellow: "#fce94f",
+      brightBlue: "#729fcf",
+      brightMagenta: "#ad7fa8",
+      brightCyan: "#34e2e2",
+      brightWhite: "#eeeeec",
     },
   },
 ];

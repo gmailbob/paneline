@@ -82,4 +82,4 @@ npm run check                                                 # (repo root) Svel
 - The app itself is light only; the terminal has 16 colour presets (palette button in the sidebar
   footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
   Gruvbox Light/Dark, Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light,
-  Dracula, Nord.
+  Dracula, Ubuntu.
