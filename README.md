@@ -82,4 +82,5 @@ npm run check                                                 # (repo root) Svel
 - The app itself is light only; the terminal has 16 colour presets (palette button in the sidebar
   footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
   Gruvbox Light/Dark, Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light,
-  Dracula, Ubuntu.
+  Dracula, Ubuntu. The same popover sets the terminal font (from popular coding fonts installed
+  on the Mac) and size; ⌘+ / ⌘− / ⌘0 change the size.

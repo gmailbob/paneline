@@ -4,12 +4,18 @@
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { PRESETS, type TerminalPreset } from "$lib/themes";
+  import { FONTS, FONT_SIZE_MAX, FONT_SIZE_MIN, installedFonts } from "$lib/fonts";
 
   let open = $state(false);
   let trigger = $state<HTMLButtonElement | null>(null);
   let pop = $state<HTMLDivElement | null>(null);
 
   const current = $derived(app.termPreset.id);
+  const font = $derived(app.termFont.id);
+  const size = $derived(app.termFontSize);
+  // Fonts installed on this Mac, plus the saved one even if it has since been removed.
+  let available = $state<Set<string>>(new Set());
+  const fontChoices = $derived(FONTS.filter((f) => available.has(f.id) || f.id === font));
   const groups = [
     { label: "Light", presets: PRESETS.filter((p) => !p.isDark) },
     { label: "Dark", presets: PRESETS.filter((p) => p.isDark) },
@@ -18,6 +24,7 @@
   async function toggle() {
     open = !open;
     if (!open) return;
+    available = installedFonts();
     await tick();
     pop?.querySelector<HTMLButtonElement>(".card[aria-checked='true']")?.focus();
   }
@@ -70,7 +77,7 @@
     type="button"
     class="btn trigger"
     class:active={open}
-    title="Appearance — terminal colours"
+    title="Appearance — terminal colours and font"
     aria-label="Appearance"
     aria-haspopup="dialog"
     aria-expanded={open}
@@ -88,9 +95,9 @@
   </button>
 
   {#if open}
-    <div class="pop" bind:this={pop} role="dialog" aria-label="Terminal colours">
+    <div class="pop" bind:this={pop} role="dialog" aria-label="Terminal appearance">
       <header>
-        <span class="title">Terminal colours</span>
+        <span class="title">Terminal appearance</span>
         <span class="sub">Applies to all terminals</span>
       </header>
       {#each groups as g (g.label)}
@@ -135,6 +142,25 @@
           </div>
         </div>
       {/each}
+      <div class="fontrow">
+        <label class="field">
+          <span class="flabel">Font</span>
+          <select value={font} onchange={(e) => void app.setTerminalFont({ font: e.currentTarget.value })}>
+            {#each fontChoices as f (f.id)}
+              <option value={f.id} style:font-family={f.css}>{f.name}{available.has(f.id) ? "" : " (not installed)"}</option>
+            {/each}
+          </select>
+        </label>
+        <div class="field">
+          <span class="flabel" id="fsize-label">Size</span>
+          <div class="stepper" role="group" aria-labelledby="fsize-label">
+            <button type="button" class="btn step" aria-label="Smaller" title="Smaller (⌘−)" disabled={size <= FONT_SIZE_MIN} onclick={() => app.bumpFontSize(-1)}>−</button>
+            <span class="num" aria-live="polite">{size}</span>
+            <button type="button" class="btn step" aria-label="Larger" title="Larger (⌘+)" disabled={size >= FONT_SIZE_MAX} onclick={() => app.bumpFontSize(1)}>+</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint">Only fonts installed on this Mac are listed. ⌘0 resets the size.</p>
     </div>
   {/if}
 </div>
@@ -272,5 +298,63 @@
   .check {
     flex: none;
     color: var(--accent);
+  }
+  .fontrow {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .fontrow label.field {
+    flex: 1;
+    min-width: 0;
+  }
+  .flabel {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  select {
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text-1);
+    font: inherit;
+  }
+  select:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+  .stepper {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .step {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 15px;
+    line-height: 1;
+  }
+  .num {
+    min-width: 26px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+  .hint {
+    margin: 8px 2px 0;
+    font-size: 11px;
+    color: var(--text-3);
   }
 </style>

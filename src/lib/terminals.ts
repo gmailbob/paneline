@@ -10,6 +10,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import type { RestoreEvent } from "./api";
 import { b64ToBytes } from "./api";
 import { presetById } from "./themes";
+import { fontById, fontSize } from "./fonts";
 
 export interface TermEntry {
   key: string;
@@ -50,12 +51,26 @@ class TerminalRegistry {
   hooks: TerminalHooks | null = null;
   /** Colours for every terminal (see themes.ts); set by the store from the settings. */
   private theme: ITheme = presetById(null).theme;
+  /** Font for every terminal (see fonts.ts); set by the store from the settings. */
+  private fontFamily = fontById(null).css;
+  private fontSize = fontSize(null);
 
   /** Switch all terminals, open or hidden, to `theme`; new ones are created with it. */
   setTheme(theme: ITheme): void {
     if (theme === this.theme) return;
     this.theme = theme;
     for (const entry of this.entries.values()) entry.term.options.theme = theme;
+  }
+
+  /** Switch all terminals to `family` / `size`; the view refits the visible one. */
+  setFont(family: string, size: number): void {
+    if (family === this.fontFamily && size === this.fontSize) return;
+    this.fontFamily = family;
+    this.fontSize = size;
+    for (const entry of this.entries.values()) {
+      entry.term.options.fontFamily = family;
+      entry.term.options.fontSize = size;
+    }
   }
 
   get(connId: string, paneId: string): TermEntry | undefined {
@@ -166,8 +181,8 @@ class TerminalRegistry {
 
   private create(connId: string, paneId: string): TermEntry {
     const term = new Terminal({
-      fontFamily: '"SF Mono", Menlo, monospace',
-      fontSize: 13,
+      fontFamily: this.fontFamily,
+      fontSize: this.fontSize,
       lineHeight: 1.15,
       theme: this.theme,
       scrollback: 5000,

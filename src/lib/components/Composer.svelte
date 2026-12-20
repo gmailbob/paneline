@@ -201,7 +201,7 @@
     background: var(--accent);
   }
   kbd {
-    font-family: var(--mono);
+    font-family: var(--term-mono, var(--mono));
     font-size: 10px;
     color: var(--text-3);
   }

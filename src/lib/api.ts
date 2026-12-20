@@ -27,7 +27,15 @@ export interface TestResult {
 /** One tmux session on a host. `created`/`activity` are Unix seconds; `attached` counts clients (incl. Paneline). */
 export interface SessionInfo { name: string; windows: number; attached: number; created: number; activity: number }
 /** Per-Mac settings (<app config dir>/settings.json). Host ids are HostEntry.id. */
-export interface Settings { hiddenHosts: string[]; workingHosts: string[]; terminalTheme: string | null }
+export interface Settings {
+  hiddenHosts: string[];
+  workingHosts: string[];
+  terminalTheme: string | null;
+  /** Terminal font id (see fonts.ts); null = system monospace. */
+  terminalFont: string | null;
+  /** Terminal font size in points (10–20); null = default. */
+  terminalFontSize: number | null;
+}
 export interface PaneInfo { id: string; index: number; active: boolean; width: number; height: number; title: string; currentCommand: string }
 export interface WindowInfo { id: string; index: number; name: string; active: boolean; panes: PaneInfo[] }
 export type ConnStatus = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
@@ -60,6 +68,8 @@ export const api = {
   markHostWorking: (id: string) => invoke<Settings>("mark_host_working", { id }),
   /** Terminal colour preset id (lowercase slug, see themes.ts); null = default light theme. */
   setTerminalTheme: (id: string | null) => invoke<Settings>("set_terminal_theme", { id }),
+  /** Terminal font id (slug, see fonts.ts) and size (10–20); null = default for either. */
+  setTerminalFont: (font: string | null, size: number | null) => invoke<Settings>("set_terminal_font", { font, size }),
   connect: (target: ConnTarget, session?: string) => invoke<string>("connect", { target, session: session ?? null }),
   disconnect: (connId: string) => invoke<void>("disconnect", { connId }),
   sendInput: (connId: string, paneId: string, text: string, bracketed: boolean, submit: boolean) =>

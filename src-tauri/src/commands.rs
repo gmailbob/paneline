@@ -113,3 +113,19 @@ pub fn set_terminal_theme(state: State<'_, AppState>, id: Option<String>) -> App
     }
     state.settings.update(|s| s.terminal_theme = id)
 }
+
+/// Pick the terminal font (None = system monospace) and size (None = default). Returns the
+/// updated settings.
+#[tauri::command]
+pub fn set_terminal_font(state: State<'_, AppState>, font: Option<String>, size: Option<u8>) -> AppResult<crate::settings::Settings> {
+    if let Some(f) = font.as_ref().filter(|f| !crate::settings::valid_theme_id(f)) {
+        return Err(crate::error::AppError::Invalid(format!("bad font id: {f:?}")));
+    }
+    if let Some(n) = size.filter(|n| !crate::settings::FONT_SIZES.contains(n)) {
+        return Err(crate::error::AppError::Invalid(format!("font size {n} out of range")));
+    }
+    state.settings.update(|s| {
+        s.terminal_font = font;
+        s.terminal_font_size = size;
+    })
+}

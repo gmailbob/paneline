@@ -175,7 +175,7 @@ export function createMockBackend(): { api: Api; events: Events } {
   // Per-Mac settings (settings.json): one git host hidden, only devbox known to work.
   // `?mockTheme=<id>` starts with a saved terminal theme (any string, to try unknown ids too).
   const savedTheme = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("mockTheme");
-  let settings: Settings = { hiddenHosts: [`ssh:${GIT_HIDDEN}`], workingHosts: ["ssh:devbox"], terminalTheme: savedTheme };
+  let settings: Settings = { hiddenHosts: [`ssh:${GIT_HIDDEN}`], workingHosts: ["ssh:devbox"], terminalTheme: savedTheme, terminalFont: null, terminalFontSize: null };
   const copySettings = (): Settings => ({ ...settings, hiddenHosts: [...settings.hiddenHosts], workingHosts: [...settings.workingHosts] });
   const isGit = (t: ConnTarget) => t.kind === "alias" && (t.alias === GIT_HOST || t.alias === GIT_HIDDEN);
   let saved: SavedConnection[] = view === "noHosts" ? [] : [
@@ -455,6 +455,13 @@ export function createMockBackend(): { api: Api; events: Events } {
       // Same rule as the backend: a lowercase slug or null.
       if (id !== null && !/^[a-z0-9-]{1,40}$/.test(id)) throw `invalid terminal theme id: ${JSON.stringify(id)}`;
       settings = { ...settings, terminalTheme: id };
+      return copySettings();
+    },
+    setTerminalFont: async (font: string | null, size: number | null) => {
+      await delay(40);
+      if (font !== null && !/^[a-z0-9-]{1,40}$/.test(font)) throw `invalid terminal font id: ${JSON.stringify(font)}`;
+      if (size !== null && !(Number.isInteger(size) && size >= 10 && size <= 20)) throw `font size ${size} out of range`;
+      settings = { ...settings, terminalFont: font, terminalFontSize: size };
       return copySettings();
     },
     killSession: async (target: ConnTarget, session: string) => {

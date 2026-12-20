@@ -4,6 +4,7 @@ import type { ConnStatus, ConnTarget, HostEntry, LayoutEvent, PaneInfo, Settings
 import { api, events, initBackend, mockScenario } from "$lib/backend";
 import { terminals } from "$lib/terminals";
 import { DEFAULT_THEME_ID, presetById, type TerminalPreset } from "$lib/themes";
+import { DEFAULT_FONT_ID, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, fontById, fontSize, type TerminalFont } from "$lib/fonts";
 
 export interface Conn {
   /** Local id, stable for the lifetime of the entry (survives user-triggered reconnects). */
@@ -67,7 +68,7 @@ class AppStore {
   hosts = $state<HostEntry[]>([]);
   hostsError = $state<string | null>(null);
   hostsLoaded = $state(false);
-  settings = $state<Settings>({ hiddenHosts: [], workingHosts: [], terminalTheme: null });
+  settings = $state<Settings>({ hiddenHosts: [], workingHosts: [], terminalTheme: null, terminalFont: null, terminalFontSize: null });
   /** Sidebar "Hidden" group expanded (remembered for the session only). */
   hiddenOpen = $state(false);
   conns = $state<Conn[]>([]);
@@ -91,9 +92,9 @@ class AppStore {
   private inFlight = 0;
   private lastSize = new Map<string, { cols: number; rows: number; sent: boolean }>();
   private resizeTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Terminal theme id last confirmed by the backend, and whether a theme write is in flight. */
-  private savedTheme: string | null = null;
-  private themeSaving = false;
+  /** Settings as last confirmed by the backend, and the fields with a write in flight. */
+  private saved: Settings = { hiddenHosts: [], workingHosts: [], terminalTheme: null, terminalFont: null, terminalFontSize: null };
+  private saving = new Set<keyof Settings>();
 
   get shown(): Conn | undefined {
     const v = this.view;
@@ -103,6 +104,16 @@ class AppStore {
   /** Colour preset of the terminal area (unknown ids fall back to the default). */
   get termPreset(): TerminalPreset {
     return presetById(this.settings.terminalTheme);
+  }
+
+  /** Terminal font (unknown ids fall back to the system monospace). */
+  get termFont(): TerminalFont {
+    return fontById(this.settings.terminalFont);
+  }
+
+  /** Terminal font size in points. */
+  get termFontSize(): number {
+    return fontSize(this.settings.terminalFontSize);
   }
 
   get selectedHost(): HostEntry | undefined {
@@ -150,6 +161,8 @@ class AppStore {
     // The terminals follow the selected preset, including optimistic changes from the picker.
     $effect.root(() => {
       $effect(() => terminals.setTheme(this.termPreset.theme));
+      $effect(() => terminals.setFont(this.termFont.css, this.termFontSize));
+      $effect(() => document.documentElement.style.setProperty("--term-mono", this.termFont.css));
     });
     terminals.hooks = {
       isRaw: (connId, paneId) => this.isRaw(connId, paneId),
@@ -191,49 +204,78 @@ class AppStore {
   async loadSettings(): Promise<void> {
     try {
       const s = await api.getSettings();
-      this.savedTheme = s.terminalTheme;
+      this.saved = s;
       this.adopt(s);
     } catch (e) {
       this.flash(`Couldn’t read Paneline’s settings: ${errText(e)}`);
     }
   }
 
-  /** Take settings returned by the backend, keeping a theme choice that is still being saved. */
+  /** Take settings returned by the backend, keeping choices that are still being saved. */
   private adopt(s: Settings): void {
-    this.settings = this.themeSaving ? { ...s, terminalTheme: this.settings.terminalTheme } : s;
+    const next = { ...s };
+    for (const k of this.saving) (next as unknown as Record<string, unknown>)[k] = this.settings[k];
+    this.settings = next;
   }
 
   /**
-   * Switch the terminal colour preset: applied at once (live), then persisted. Clicking through
-   * presets quickly sends one write at a time and only the latest choice after the current one,
-   * so the saved theme is always the last one picked. The default is stored as `null`.
+   * Persist the current values of `keys` with `write` (which reads them when called). The UI has
+   * already applied them. Changing them again while a write is in flight sends one more write
+   * with the latest values afterwards, so what is saved is always the last choice. On failure
+   * the fields go back to the last saved values.
    */
-  async setTerminalTheme(id: string): Promise<void> {
-    const want = presetById(id).id === DEFAULT_THEME_ID ? null : id;
-    this.settings.terminalTheme = want;
-    if (this.themeSaving) return;
-    this.themeSaving = true;
+  private async persist(keys: (keyof Settings)[], write: () => Promise<Settings>, what: string): Promise<void> {
+    if (keys.some((k) => this.saving.has(k))) return;
+    const snap = () => JSON.stringify(keys.map((k) => this.settings[k]));
+    for (const k of keys) this.saving.add(k);
     try {
       for (;;) {
-        const sending = this.settings.terminalTheme;
+        const sending = snap();
         let s: Settings;
         try {
-          s = await api.setTerminalTheme(sending);
+          s = await write();
         } catch (e) {
-          this.settings.terminalTheme = this.savedTheme;
-          this.flash(`Couldn’t save the terminal colours: ${errText(e)}`);
+          for (const k of keys) (this.settings as unknown as Record<string, unknown>)[k] = this.saved[k];
+          this.flash(`Couldn’t save ${what}: ${errText(e)}`);
           return;
         }
-        this.savedTheme = s.terminalTheme;
-        if (this.settings.terminalTheme === sending) {
-          this.themeSaving = false;
+        this.saved = s;
+        if (snap() === sending) {
+          for (const k of keys) this.saving.delete(k);
           this.adopt(s);
           return;
         }
       }
     } finally {
-      this.themeSaving = false;
+      for (const k of keys) this.saving.delete(k);
     }
+  }
+
+  /** Switch the terminal colour preset: applied at once (live), then saved. Default = `null`. */
+  async setTerminalTheme(id: string): Promise<void> {
+    this.settings.terminalTheme = presetById(id).id === DEFAULT_THEME_ID ? null : id;
+    await this.persist(["terminalTheme"], () => api.setTerminalTheme(this.settings.terminalTheme), "the terminal colours");
+  }
+
+  /** Switch the terminal font and/or size (live), then save. Defaults are stored as `null`. */
+  async setTerminalFont(change: { font?: string; size?: number }): Promise<void> {
+    if (change.font !== undefined) this.settings.terminalFont = fontById(change.font).id === DEFAULT_FONT_ID ? null : change.font;
+    if (change.size !== undefined) {
+      const n = fontSize(change.size);
+      this.settings.terminalFontSize = n === FONT_SIZE_DEFAULT ? null : n;
+    }
+    await this.persist(
+      ["terminalFont", "terminalFontSize"],
+      () => api.setTerminalFont(this.settings.terminalFont, this.settings.terminalFontSize),
+      "the terminal font",
+    );
+  }
+
+  /** ⌘+ / ⌘− / ⌘0. */
+  bumpFontSize(delta: 1 | -1 | 0): void {
+    const now = this.termFontSize;
+    const next = delta === 0 ? FONT_SIZE_DEFAULT : Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, now + delta));
+    if (next !== now) void this.setTerminalFont({ size: next });
   }
 
   isHidden(id: string): boolean {

@@ -15,7 +15,14 @@ pub struct Settings {
     pub working_hosts: Vec<String>,
     /// Terminal colour preset id (see src/lib/themes.ts); None = the default light theme.
     pub terminal_theme: Option<String>,
+    /// Terminal font id (see src/lib/fonts.ts); None = the system monospace (SF Mono).
+    pub terminal_font: Option<String>,
+    /// Terminal font size in points; None = the default (13).
+    pub terminal_font_size: Option<u8>,
 }
+
+/// Font sizes the UI offers.
+pub const FONT_SIZES: std::ops::RangeInclusive<u8> = 10..=20;
 
 pub struct SettingsStore {
     path: PathBuf,
@@ -70,7 +77,7 @@ pub fn mark_working(s: &mut Settings, id: &str) {
     }
 }
 
-/// Theme ids are short slugs chosen by the UI; reject anything else so the file stays sane.
+/// Theme and font ids are short slugs chosen by the UI; reject anything else so the file stays sane.
 pub fn valid_theme_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
@@ -95,6 +102,10 @@ mod tests {
         st.update(|s| s.terminal_theme = Some("one-dark".into())).unwrap();
         assert_eq!(st.get().unwrap().terminal_theme.as_deref(), Some("one-dark"));
         assert!(valid_theme_id("tokyo-night") && !valid_theme_id("../x") && !valid_theme_id(""));
+        st.update(|s| { s.terminal_font = Some("jetbrains-mono".into()); s.terminal_font_size = Some(15); }).unwrap();
+        let s = st.get().unwrap();
+        assert_eq!((s.terminal_font.as_deref(), s.terminal_font_size), (Some("jetbrains-mono"), Some(15)));
+        assert_eq!(s.terminal_theme.as_deref(), Some("one-dark"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -57,6 +57,15 @@
     fit();
   });
 
+  // A font or size change alters the cell size but not the container: refit once xterm has
+  // re-measured (and once a newly used font has loaded).
+  $effect(() => {
+    void app.termFont;
+    void app.termFontSize;
+    requestAnimationFrame(() => fit());
+    void document.fonts?.ready.then(() => fit());
+  });
+
   $effect(() => {
     if (!container) return;
     const ro = new ResizeObserver(() => fit());

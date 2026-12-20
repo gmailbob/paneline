@@ -31,6 +31,14 @@
       if (!e.repeat) app.toggleRaw();
       return;
     }
+    // ⌘+ / ⌘= / ⌘− / ⌘0: terminal font size (⌘+ is ⌘⇧= on most layouts, so before the
+    // no-Shift rule below).
+    if (e.metaKey && !e.ctrlKey && !e.altKey && ["+", "=", "-", "_", "0"].includes(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      app.bumpFontSize(e.key === "0" ? 0 : e.key === "-" || e.key === "_" ? -1 : 1);
+      return;
+    }
     if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const k = e.key.toLowerCase();
     if (k === "n") {
