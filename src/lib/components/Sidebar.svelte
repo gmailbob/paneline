@@ -2,7 +2,6 @@
   import type { HostEntry } from "$lib/api";
   import { app } from "$lib/stores/app.svelte";
   import StatusDot from "./StatusDot.svelte";
-  import ConfirmButton from "./ConfirmButton.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import AppearancePicker from "./AppearancePicker.svelte";
@@ -50,8 +49,24 @@
     menu = { x, y, host, row };
   }
 
+  /** The row's "⋯" button: the same menu, opened under the button. */
+  function openMenuFrom(btn: HTMLElement, host: HostEntry) {
+    // A click on "⋯" while its menu is open: the menu already closed on pointerdown.
+    if (lastClosed?.id === host.id && performance.now() - lastClosed.at < 400)
+      return;
+    if (menu?.host.id === host.id) {
+      menu = null;
+      return;
+    }
+    const r = btn.getBoundingClientRect();
+    menu = { x: r.left, y: r.bottom + 2, host, row: btn };
+  }
+
+  let lastClosed: { id: string; at: number } | null = null;
+
   function closeMenu(restoreFocus: boolean) {
     const row = menu?.row;
+    if (menu) lastClosed = { id: menu.host.id, at: performance.now() };
     menu = null;
     if (restoreFocus) row?.focus();
   }
@@ -99,6 +114,7 @@
       class="item"
       class:selected={selectedHostId === h.id}
       class:dimmed={hidden}
+      class:menu-open={menu?.host.id === h.id}
       role="button"
       tabindex="0"
       title={h.source === "saved" ? `${h.name} — ${describe(h)}` : h.name}
@@ -138,58 +154,25 @@
           <path d="M2.5 2.5l11 11" />
         </svg>
       {/if}
-      {#if hidden}
-        <button
-          type="button"
-          class="text-btn hover-only"
-          title="Show this host in the list again"
-          onclick={(e) => {
-            e.stopPropagation();
-            void app.setHidden(h.id, false);
-          }}
-        >
-          Unhide
-        </button>
-      {:else}
-        <button
-          type="button"
-          class="icon-btn hover-only"
-          title="Hide host (it moves to “Hidden” at the bottom)"
-          aria-label={`Hide ${h.name}`}
-          onclick={(e) => {
-            e.stopPropagation();
-            void app.setHidden(h.id, true);
-          }}
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.3"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path
-              d="M1.75 8s2.3-4.25 6.25-4.25S14.25 8 14.25 8 11.95 12.25 8 12.25 1.75 8 1.75 8z"
-            />
-            <circle cx="8" cy="8" r="1.9" />
-            <path d="M2.5 13.5l11-11" />
-          </svg>
-        </button>
-      {/if}
-      {#if h.source === "saved"}
-        <ConfirmButton
-          class="hover-only"
-          title="Delete saved connection"
-          confirmLabel="Delete"
-          onconfirm={() => app.deleteHost(h.id)}
-        >
-          ✕
-        </ConfirmButton>
-      {/if}
+      <button
+        type="button"
+        class="icon-btn more hover-only"
+        title="More actions"
+        aria-label={`Actions for ${h.name}`}
+        aria-haspopup="menu"
+        aria-expanded={menu?.host.id === h.id}
+        onclick={(e) => {
+          e.stopPropagation();
+          openMenuFrom(e.currentTarget, h);
+        }}
+        onkeydown={(e) => e.stopPropagation()}
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="3.5" cy="8" r="1.3" fill="currentColor" />
+          <circle cx="8" cy="8" r="1.3" fill="currentColor" />
+          <circle cx="12.5" cy="8" r="1.3" fill="currentColor" />
+        </svg>
+      </button>
     </div>
   </li>
 {/snippet}
@@ -519,6 +502,7 @@
   .item:hover :global(.hover-only),
   .item:focus-within :global(.hover-only),
   .item.selected :global(.hover-only),
+  .item.menu-open :global(.hover-only),
   .item :global(.hover-only.armed),
   .item :global(.hover-only:focus-visible) {
     visibility: visible;
@@ -550,24 +534,9 @@
     display: block;
     margin: auto;
   }
-  .text-btn {
-    flex: none;
-    height: 20px;
-    padding: 0 6px;
-    border: none;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--accent);
-    font-size: 11.5px;
-    font-weight: 500;
-    cursor: default;
-  }
-  .text-btn:hover {
-    background: var(--accent-soft);
-  }
-  .text-btn:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -1px;
+  .icon-btn.more[aria-expanded="true"] {
+    background: var(--grey-200);
+    color: var(--text-1);
   }
   .item.dimmed .badge,
   .item.dimmed .name {

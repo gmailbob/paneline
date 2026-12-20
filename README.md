@@ -87,7 +87,7 @@ npm run check                                                 # (repo root) Svel
   amber one also posts a macOS notification and counts on the Dock badge. For Claude Code, pick
   "Terminal bell" or "iTerm2" under `/config` → Notifications; iTerm2 style includes Claude's
   message in the notification.
-  To keep a host quiet, right-click it → Mute notifications (its dots still show).
+  To keep a host quiet, use its ⋯ button (or right-click) → Mute notifications (its dots still show).
 - The app itself is light only; the terminal has 16 colour presets (palette button in the sidebar
   footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
   Gruvbox Light/Dark, Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light,
