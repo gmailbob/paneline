@@ -14,7 +14,8 @@ APP="$TARGET_DIR/universal-apple-darwin/release/bundle/macos/Paneline.app"
 LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 echo "== building Paneline $VERSION (universal)"
-cargo tauri build --target universal-apple-darwin
+# The project-local Tauri CLI (devDependency), so CI needs no `cargo install tauri-cli`.
+npx tauri build --target universal-apple-darwin
 codesign --verify --deep --strict "$APP"
 
 echo "== packaging into dist/"
@@ -41,4 +42,4 @@ fi
 rm -rf "$APP"
 
 ls -la dist
-[ "$INSTALL" = 1 ] && echo "installed: /Applications/Paneline.app"
+if [ "$INSTALL" = 1 ]; then echo "installed: /Applications/Paneline.app"; fi
