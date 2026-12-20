@@ -5,10 +5,11 @@ pub mod settings;
 pub mod ssh;
 mod state;
 pub mod tmux;
+mod tray;
 pub mod types;
 
 use std::sync::Arc;
-use tauri::Manager as _;
+use tauri::{Manager as _, RunEvent, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -25,7 +26,19 @@ pub fn run() {
                 settings,
                 tmux: tmux::Manager::new(sink),
             });
+            app.manage(tray::setup(app.handle())?);
             Ok(())
+        })
+        // Closing the window hides it; the app keeps running (and connected) in the Dock and
+        // the menu bar until ⌘Q or the tray's Quit.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+                && !tray::quitting()
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_hosts,
@@ -48,7 +61,14 @@ pub fn run() {
             commands::mark_host_working,
             commands::set_terminal_theme,
             commands::set_terminal_font,
+            commands::set_tray_status,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| match event {
+            // Dock icon clicked while the window is hidden.
+            RunEvent::Reopen { .. } => tray::show_main(app),
+            RunEvent::ExitRequested { .. } => tray::set_quitting(),
+            _ => {}
+        });
 }

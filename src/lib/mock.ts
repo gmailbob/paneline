@@ -603,6 +603,7 @@ export function createMockBackend(): { api: Api; events: Events } {
       settings = { ...settings, terminalTheme: id };
       return copySettings();
     },
+    setTrayStatus: async () => {},
     setTerminalFont: async (font: string | null, size: number | null) => {
       await delay(40);
       if (font !== null && !/^[a-z0-9-]{1,40}$/.test(font))

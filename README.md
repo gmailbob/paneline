@@ -79,6 +79,9 @@ npm run check                                                 # (repo root) Svel
 - One pane per window is shown at a time (a pane switcher appears when a window is split).
 - Unknown host keys and passphrase prompts aren't handled in-app yet: connect once with `ssh`
   in a terminal (or use ssh-agent) first.
+- Closing the window doesn't quit: Paneline keeps running, and stays connected, in the Dock and
+  the menu bar (the `>_` icon shows how many connections are up). Click the Dock icon or "Show
+  Paneline" to bring it back; ⌘Q or "Quit Paneline" quits.
 - The app itself is light only; the terminal has 16 colour presets (palette button in the sidebar
   footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
   Gruvbox Light/Dark, Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light,

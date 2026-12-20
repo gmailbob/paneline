@@ -172,6 +172,12 @@ pub fn set_terminal_theme(
     state.settings.update(|s| s.terminal_theme = id)
 }
 
+/// Status line of the menu-bar icon's menu: how many connections are up.
+#[tauri::command]
+pub fn set_tray_status(tray: State<'_, crate::tray::Tray>, connected: u32, total: u32) {
+    tray.set_status(connected, total);
+}
+
 /// Pick the terminal font (None = system monospace) and size (None = default). Returns the
 /// updated settings.
 #[tauri::command]

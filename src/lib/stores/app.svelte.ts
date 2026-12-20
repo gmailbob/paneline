@@ -207,6 +207,12 @@ class AppStore {
     // The terminals follow the selected preset, including optimistic changes from the picker.
     $effect.root(() => {
       $effect(() => terminals.setTheme(this.termPreset.theme));
+      // Menu-bar menu: "N connected".
+      $effect(() => {
+        const total = this.conns.length;
+        const up = this.conns.filter((c) => c.status === "connected").length;
+        api.setTrayStatus(up, total).catch(() => {});
+      });
       $effect(() => terminals.setFont(this.termFont.css, this.termFontSize));
       $effect(() =>
         document.documentElement.style.setProperty(

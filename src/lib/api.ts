@@ -137,6 +137,9 @@ export const api = {
   setTerminalTheme: (id: string | null) =>
     invoke<Settings>("set_terminal_theme", { id }),
   /** Terminal font id (slug, see fonts.ts) and size (10–20); null = default for either. */
+  /** Menu-bar menu status line. */
+  setTrayStatus: (connected: number, total: number) =>
+    invoke<void>("set_tray_status", { connected, total }),
   setTerminalFont: (font: string | null, size: number | null) =>
     invoke<Settings>("set_terminal_font", { font, size }),
   connect: (target: ConnTarget, session?: string) =>
