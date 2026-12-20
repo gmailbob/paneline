@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 mod client;
-pub mod sessions; // list / kill sessions over a one-off ssh call
-pub mod protocol; // control-mode line parser (%begin/%end/%error, %output, notifications)
+pub mod protocol;
+pub mod sessions; // list / kill sessions over a one-off ssh call // control-mode line parser (%begin/%end/%error, %output, notifications)
 
 /// Session name used when the user doesn't pick one.
 pub const DEFAULT_SESSION: &str = "paneline";
@@ -38,21 +38,34 @@ pub struct Manager {
 }
 
 fn check_pane(pane_id: &str) -> AppResult<()> {
-    if protocol::is_pane_id(pane_id) { Ok(()) } else { Err(AppError::Invalid(format!("bad pane id: {pane_id:?}"))) }
+    if protocol::is_pane_id(pane_id) {
+        Ok(())
+    } else {
+        Err(AppError::Invalid(format!("bad pane id: {pane_id:?}")))
+    }
 }
 
 fn check_window(window_id: &str) -> AppResult<()> {
-    if protocol::is_window_id(window_id) { Ok(()) } else { Err(AppError::Invalid(format!("bad window id: {window_id:?}"))) }
+    if protocol::is_window_id(window_id) {
+        Ok(())
+    } else {
+        Err(AppError::Invalid(format!("bad window id: {window_id:?}")))
+    }
 }
 
 impl Manager {
     pub fn new(sink: Arc<dyn EventSink>) -> Self {
-        Self { sink, conns: Arc::new(Mutex::new(HashMap::new())) }
+        Self {
+            sink,
+            conns: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
 
     fn conn(&self, conn_id: &str) -> AppResult<Arc<client::Conn>> {
         let map = self.conns.lock().unwrap_or_else(|e| e.into_inner());
-        map.get(conn_id).cloned().ok_or_else(|| AppError::NotConnected(conn_id.into()))
+        map.get(conn_id)
+            .cloned()
+            .ok_or_else(|| AppError::NotConnected(conn_id.into()))
     }
 
     /// Start (or attach to) tmux session `session` on `target`. Returns a new conn id.
@@ -68,7 +81,10 @@ impl Manager {
         crate::ssh::target_args(&target)?; // validate before returning an id
         let id = uuid::Uuid::new_v4().to_string();
         let conn = Arc::new(client::Conn::new(id.clone(), session, self.sink.clone()));
-        self.conns.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), conn.clone());
+        self.conns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.clone(), conn.clone());
         tokio::spawn(client::supervise(conn, target, self.conns.clone()));
         Ok(id)
     }
@@ -84,20 +100,32 @@ impl Manager {
     /// adds bracketed-paste markers only when the pane's program enabled them (the UI
     /// can't know after a restore). Otherwise the text is typed as keys (`send-keys -H`).
     /// `submit`: press Enter (CR) afterwards, as a separate keypress after `SUBMIT_GAP`.
-    pub async fn send_input(&self, conn_id: &str, pane_id: &str, text: &str, bracketed: bool, submit: bool) -> AppResult<()> {
+    pub async fn send_input(
+        &self,
+        conn_id: &str,
+        pane_id: &str,
+        text: &str,
+        bracketed: bool,
+        submit: bool,
+    ) -> AppResult<()> {
         check_pane(pane_id)?;
         let conn = self.conn(conn_id)?;
         if !text.is_empty() {
             if bracketed {
                 let buf = format!("paneline-{}", uuid::Uuid::new_v4().simple());
-                let r = conn.exec_lines(protocol::paste_commands(pane_id, text, &buf, PASTE_CHUNK)).await;
+                let r = conn
+                    .exec_lines(protocol::paste_commands(pane_id, text, &buf, PASTE_CHUNK))
+                    .await;
                 if r.is_err() {
                     // paste-buffer -d deletes only on success; don't leave the text on the server.
-                    let _ = conn.exec_lines(vec![format!("delete-buffer -b {buf}")]).await;
+                    let _ = conn
+                        .exec_lines(vec![format!("delete-buffer -b {buf}")])
+                        .await;
                 }
                 r?;
             } else {
-                conn.send_bytes(pane_id, &protocol::input_bytes(text, false, false)).await?;
+                conn.send_bytes(pane_id, &protocol::input_bytes(text, false, false))
+                    .await?;
             }
             if submit {
                 // The await above returns once tmux has written the text to the pane.
@@ -142,8 +170,11 @@ impl Manager {
             }
             TmuxAction::RenameWindow { window_id, name } => {
                 check_window(window_id)?;
-                let arg = protocol::window_name_arg(name)
-                    .ok_or_else(|| AppError::Invalid("window name must be non-empty, without control characters".into()))?;
+                let arg = protocol::window_name_arg(name).ok_or_else(|| {
+                    AppError::Invalid(
+                        "window name must be non-empty, without control characters".into(),
+                    )
+                })?;
                 format!("rename-window -t {window_id} -- {arg}") // `--`: a name like "-t@0" is not flags
             }
         };

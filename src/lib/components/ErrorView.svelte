@@ -25,13 +25,17 @@
   } = $props();
 
   const hidden = $derived(!!hostId && app.isHidden(hostId));
-  const e = $derived(explainError(text, { target, canHide: !!hostId && !hidden && !inline }));
+  const e = $derived(
+    explainError(text, { target, canHide: !!hostId && !hidden && !inline }),
+  );
   const offerHide = $derived(e.kind === "noCommands" && !!hostId && !inline);
   let open = $state(false);
 </script>
 
 {#snippet summary()}
-  {#each codeSegments(e.summary) as seg, i (i)}{#if i % 2}<code>{seg}</code>{:else}{seg}{/if}{/each}
+  {#each codeSegments(e.summary) as seg, i (i)}{#if i % 2}<code>
+        {seg}
+      </code>{:else}{seg}{/if}{/each}
 {/snippet}
 
 {#if inline}
@@ -41,9 +45,14 @@
     {:else}
       <span class="sum">{@render summary()}</span>
       {#if e.details}
-        <button type="button" class="toggle" aria-expanded={open} onclick={() => (open = !open)}
-          >{open ? "Hide details" : "Details"}</button
+        <button
+          type="button"
+          class="toggle"
+          aria-expanded={open}
+          onclick={() => (open = !open)}
         >
+          {open ? "Hide details" : "Details"}
+        </button>
         {#if open}<span class="raw mono block">{e.details}</span>{/if}
       {/if}
     {/if}
@@ -57,9 +66,21 @@
         <div class="actions">
           {#if hidden}
             <span class="done">Hidden from the host list.</span>
-            <button type="button" class="link" onclick={() => hostId && app.setHidden(hostId, false)}>Unhide</button>
+            <button
+              type="button"
+              class="link"
+              onclick={() => hostId && app.setHidden(hostId, false)}
+            >
+              Unhide
+            </button>
           {:else}
-            <button type="button" class="btn sm" onclick={() => hostId && app.setHidden(hostId, true)}>Hide host</button>
+            <button
+              type="button"
+              class="btn sm"
+              onclick={() => hostId && app.setHidden(hostId, true)}
+            >
+              Hide host
+            </button>
           {/if}
         </div>
       {/if}

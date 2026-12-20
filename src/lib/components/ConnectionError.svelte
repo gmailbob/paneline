@@ -24,10 +24,24 @@
         <p class="sub">Session <span class="mono">{conn.session}</span></p>
       </div>
     </div>
-    <ErrorView alert={false} text={conn.message} target={conn.target} hostId={app.hosts.some((h) => h.id === conn.hostId) ? conn.hostId : null} />
+    <ErrorView
+      alert={false}
+      text={conn.message}
+      target={conn.target}
+      hostId={app.hosts.some((h) => h.id === conn.hostId) ? conn.hostId : null}
+    />
     <div class="row">
-      <button type="button" class="btn" onclick={() => app.close(conn.uid)}>Dismiss</button>
-      <button type="button" class="btn primary" bind:this={retryBtn} onclick={() => app.reconnect(conn.uid)}>Retry</button>
+      <button type="button" class="btn" onclick={() => app.close(conn.uid)}>
+        Dismiss
+      </button>
+      <button
+        type="button"
+        class="btn primary"
+        bind:this={retryBtn}
+        onclick={() => app.reconnect(conn.uid)}
+      >
+        Retry
+      </button>
     </div>
   </div>
 </div>

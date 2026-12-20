@@ -6,12 +6,34 @@ use paneline_lib::types::ConnTarget;
 #[tokio::main]
 async fn main() {
     let alias = std::env::args().nth(1).unwrap_or_else(|| "c8gn".into());
-    let t = ConnTarget::Alias { alias: alias.clone() };
+    let t = ConnTarget::Alias {
+        alias: alias.clone(),
+    };
     let name = "paneline-sesstest";
-    let show = |v: &Vec<paneline_lib::types::SessionInfo>| v.iter().map(|s| format!("{}(w{} a{})", s.name, s.windows, s.attached)).collect::<Vec<_>>().join(", ");
+    let show = |v: &Vec<paneline_lib::types::SessionInfo>| {
+        v.iter()
+            .map(|s| format!("{}(w{} a{})", s.name, s.windows, s.attached))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let before = sessions::list(&t).await.expect("list");
     println!("before: [{}]", show(&before));
-    let ok = std::process::Command::new("ssh").args(["-o", "BatchMode=yes", &alias, "--", "tmux", "-u", "new-session", "-d", "-s", name]).status().unwrap().success();
+    let ok = std::process::Command::new("ssh")
+        .args([
+            "-o",
+            "BatchMode=yes",
+            &alias,
+            "--",
+            "tmux",
+            "-u",
+            "new-session",
+            "-d",
+            "-s",
+            name,
+        ])
+        .status()
+        .unwrap()
+        .success();
     assert!(ok, "create test session");
     let mid = sessions::list(&t).await.expect("list");
     println!("with test session: [{}]", show(&mid));

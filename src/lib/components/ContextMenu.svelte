@@ -11,8 +11,17 @@
   // blur. Arrow keys move between items; the first item has focus when it opens.
   import { tick } from "svelte";
 
-  let { x, y, items, onclose }: { x: number; y: number; items: MenuItem[]; onclose: (restoreFocus: boolean) => void } =
-    $props();
+  let {
+    x,
+    y,
+    items,
+    onclose,
+  }: {
+    x: number;
+    y: number;
+    items: MenuItem[];
+    onclose: (restoreFocus: boolean) => void;
+  } = $props();
 
   let el = $state<HTMLDivElement | null>(null);
   let pos = $state({ left: 0, top: 0 });
@@ -26,7 +35,11 @@
       left: Math.max(4, Math.min(x, window.innerWidth - r.width - 4)),
       top: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)),
     };
-    void tick().then(() => m.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }));
+    void tick().then(() =>
+      m
+        .querySelector<HTMLButtonElement>("button")
+        ?.focus({ preventScroll: true }),
+    );
   });
 
   $effect(() => {
@@ -46,7 +59,9 @@
   });
 
   function onkeydown(e: KeyboardEvent) {
-    const buttons = Array.from(el?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+    const buttons = Array.from(
+      el?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+    );
     const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === "Escape" || e.key === "Tab") {
       e.preventDefault();
@@ -76,7 +91,14 @@
   oncontextmenu={(e) => e.preventDefault()}
 >
   {#each items as item (item.label)}
-    <button type="button" role="menuitem" class:destructive={item.destructive} onclick={() => select(item)}>{item.label}</button>
+    <button
+      type="button"
+      role="menuitem"
+      class:destructive={item.destructive}
+      onclick={() => select(item)}
+    >
+      {item.label}
+    </button>
   {/each}
 </div>
 

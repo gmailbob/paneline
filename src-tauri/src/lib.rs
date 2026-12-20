@@ -1,8 +1,8 @@
 //! OWNER: architect.
 mod commands;
 pub mod error;
-pub mod ssh;
 pub mod settings;
+pub mod ssh;
 mod state;
 pub mod tmux;
 pub mod types;
@@ -20,7 +20,11 @@ pub fn run() {
             let store = ssh::Store::new(dir.join("connections.json"));
             let settings = settings::SettingsStore::new(dir.join("settings.json"));
             let sink = Arc::new(state::TauriSink(app.handle().clone()));
-            app.manage(state::AppState { store, settings, tmux: tmux::Manager::new(sink) });
+            app.manage(state::AppState {
+                store,
+                settings,
+                tmux: tmux::Manager::new(sink),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

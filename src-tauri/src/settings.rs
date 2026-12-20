@@ -31,7 +31,10 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, lock: Mutex::new(()) }
+        Self {
+            path,
+            lock: Mutex::new(()),
+        }
     }
 
     pub fn get(&self) -> AppResult<Settings> {
@@ -79,7 +82,11 @@ pub fn mark_working(s: &mut Settings, id: &str) {
 
 /// Theme and font ids are short slugs chosen by the UI; reject anything else so the file stays sane.
 pub fn valid_theme_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    !id.is_empty()
+        && id.len() <= 40
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 #[cfg(test)]
@@ -92,19 +99,37 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let st = SettingsStore::new(dir.join("settings.json"));
         assert!(st.get().unwrap().hidden_hosts.is_empty());
-        st.update(|s| set_hidden(s, "cfg:git.example.com", true)).unwrap();
-        st.update(|s| { set_hidden(s, "cfg:git.example.com", true); mark_working(s, "cfg:c8gn"); mark_working(s, "cfg:c8gn"); }).unwrap();
+        st.update(|s| set_hidden(s, "cfg:git.example.com", true))
+            .unwrap();
+        st.update(|s| {
+            set_hidden(s, "cfg:git.example.com", true);
+            mark_working(s, "cfg:c8gn");
+            mark_working(s, "cfg:c8gn");
+        })
+        .unwrap();
         let s = st.get().unwrap();
         assert_eq!(s.hidden_hosts, vec!["cfg:git.example.com"]);
         assert_eq!(s.working_hosts, vec!["cfg:c8gn"]);
-        st.update(|s| set_hidden(s, "cfg:git.example.com", false)).unwrap();
+        st.update(|s| set_hidden(s, "cfg:git.example.com", false))
+            .unwrap();
         assert!(st.get().unwrap().hidden_hosts.is_empty());
-        st.update(|s| s.terminal_theme = Some("one-dark".into())).unwrap();
-        assert_eq!(st.get().unwrap().terminal_theme.as_deref(), Some("one-dark"));
+        st.update(|s| s.terminal_theme = Some("one-dark".into()))
+            .unwrap();
+        assert_eq!(
+            st.get().unwrap().terminal_theme.as_deref(),
+            Some("one-dark")
+        );
         assert!(valid_theme_id("tokyo-night") && !valid_theme_id("../x") && !valid_theme_id(""));
-        st.update(|s| { s.terminal_font = Some("jetbrains-mono".into()); s.terminal_font_size = Some(15); }).unwrap();
+        st.update(|s| {
+            s.terminal_font = Some("jetbrains-mono".into());
+            s.terminal_font_size = Some(15);
+        })
+        .unwrap();
         let s = st.get().unwrap();
-        assert_eq!((s.terminal_font.as_deref(), s.terminal_font_size), (Some("jetbrains-mono"), Some(15)));
+        assert_eq!(
+            (s.terminal_font.as_deref(), s.terminal_font_size),
+            (Some("jetbrains-mono"), Some(15))
+        );
         assert_eq!(s.terminal_theme.as_deref(), Some("one-dark"));
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -20,15 +20,24 @@
   function fit() {
     if (!container || !connId || !paneId) return;
     const entry = terminals.get(connId, paneId);
-    if (!entry || container.clientWidth === 0 || container.clientHeight === 0) return;
+    if (!entry || container.clientWidth === 0 || container.clientHeight === 0)
+      return;
     const dims = entry.fit.proposeDimensions();
-    if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows) || dims.cols < 2 || dims.rows < 1) return;
+    if (
+      !dims ||
+      !Number.isFinite(dims.cols) ||
+      !Number.isFinite(dims.rows) ||
+      dims.cols < 2 ||
+      dims.rows < 1
+    )
+      return;
     app.requestResize(connId, dims.cols, dims.rows);
     // tmux decides the pane size (splits, other clients); mirror it so wrapping matches.
     const p = pane;
     const cols = p && p.width > 0 ? p.width : dims.cols;
     const rows = p && p.height > 0 ? p.height : dims.rows;
-    if (entry.term.cols !== cols || entry.term.rows !== rows) entry.term.resize(cols, rows);
+    if (entry.term.cols !== cols || entry.term.rows !== rows)
+      entry.term.resize(cols, rows);
   }
 
   // Attach (lazily create) the active pane's terminal.
@@ -39,7 +48,8 @@
     const pid = paneId;
     untrack(() => {
       const { entry, needsRestore } = terminals.attach(id, pid, el);
-      if (needsRestore) api.requestRestore(id, pid).catch((e) => app.flash(errText(e)));
+      if (needsRestore)
+        api.requestRestore(id, pid).catch((e) => app.flash(errText(e)));
       fit();
       // The renderer measures cells asynchronously after open(); fit again once it has.
       requestAnimationFrame(() => fit());
@@ -83,13 +93,21 @@
   });
 </script>
 
-<div class="wrap" class:raw style:--term-bg={colors.background} style:--term-fg={colors.foreground}>
+<div
+  class="wrap"
+  class:raw
+  style:--term-bg={colors.background}
+  style:--term-fg={colors.foreground}
+>
   <div class="term" bind:this={container}></div>
   {#if !pane}
     <div class="placeholder">
       {#if conn.status === "connecting" || conn.status === "reconnecting"}
         <span class="spinner" aria-hidden="true"></span>
-        <span>{conn.status === "connecting" ? "Connecting to" : "Reconnecting to"} {conn.label}…</span>
+        <span>
+          {conn.status === "connecting" ? "Connecting to" : "Reconnecting to"}
+          {conn.label}…
+        </span>
       {:else if conn.status === "error"}
         <span>Could not connect to {conn.label}.</span>
       {:else if conn.status === "disconnected"}

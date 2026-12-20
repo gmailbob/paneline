@@ -11,9 +11,13 @@
 
   const visibleHosts = $derived(app.hosts.filter((h) => !app.isHidden(h.id)));
   const hiddenHosts = $derived(app.hosts.filter((h) => app.isHidden(h.id)));
-  const configHosts = $derived(visibleHosts.filter((h) => h.source === "sshConfig"));
+  const configHosts = $derived(
+    visibleHosts.filter((h) => h.source === "sshConfig"),
+  );
   const savedHosts = $derived(visibleHosts.filter((h) => h.source === "saved"));
-  const selectedHostId = $derived(app.view.kind === "host" ? app.view.hostId : null);
+  const selectedHostId = $derived(
+    app.view.kind === "host" ? app.view.hostId : null,
+  );
   const shownUid = $derived(app.view.kind === "conn" ? app.view.uid : null);
 
   /** Show a connection; focus then goes to its composer (or terminal, in raw mode). */
@@ -24,7 +28,12 @@
   }
 
   // ---- right-click menu on host rows ----
-  let menu = $state<{ x: number; y: number; host: HostEntry; row: HTMLElement } | null>(null);
+  let menu = $state<{
+    x: number;
+    y: number;
+    host: HostEntry;
+    row: HTMLElement;
+  } | null>(null);
   let deleteTarget = $state<HostEntry | null>(null);
   let deleteOpen = $state(false);
 
@@ -50,7 +59,10 @@
   function menuItems(h: HostEntry): MenuItem[] {
     const hidden = app.isHidden(h.id);
     const items: MenuItem[] = [
-      { label: hidden ? "Unhide host" : "Hide host", onselect: () => void app.setHidden(h.id, !hidden) },
+      {
+        label: hidden ? "Unhide host" : "Hide host",
+        onselect: () => void app.setHidden(h.id, !hidden),
+      },
     ];
     if (h.source === "saved")
       items.push({
@@ -108,8 +120,10 @@
           onclick={(e) => {
             e.stopPropagation();
             void app.setHidden(h.id, false);
-          }}>Unhide</button
+          }}
         >
+          Unhide
+        </button>
       {:else}
         <button
           type="button"
@@ -121,17 +135,34 @@
             void app.setHidden(h.id, true);
           }}
         >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M1.75 8s2.3-4.25 6.25-4.25S14.25 8 14.25 8 11.95 12.25 8 12.25 1.75 8 1.75 8z" />
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path
+              d="M1.75 8s2.3-4.25 6.25-4.25S14.25 8 14.25 8 11.95 12.25 8 12.25 1.75 8 1.75 8z"
+            />
             <circle cx="8" cy="8" r="1.9" />
             <path d="M2.5 13.5l11-11" />
           </svg>
         </button>
       {/if}
       {#if h.source === "saved"}
-        <ConfirmButton class="hover-only" title="Delete saved connection" confirmLabel="Delete" onconfirm={() => app.deleteHost(h.id)}
-          >✕</ConfirmButton
+        <ConfirmButton
+          class="hover-only"
+          title="Delete saved connection"
+          confirmLabel="Delete"
+          onconfirm={() => app.deleteHost(h.id)}
         >
+          ✕
+        </ConfirmButton>
       {/if}
     </div>
   </li>
@@ -170,13 +201,20 @@
                 <button
                   type="button"
                   class="icon-btn hover-only"
-                  title={c.status === "disconnected" || c.status === "error" ? "Close" : "Disconnect (the tmux session keeps running)"}
-                  aria-label={c.status === "disconnected" || c.status === "error" ? "Close" : "Disconnect"}
+                  title={c.status === "disconnected" || c.status === "error"
+                    ? "Close"
+                    : "Disconnect (the tmux session keeps running)"}
+                  aria-label={c.status === "disconnected" ||
+                  c.status === "error"
+                    ? "Close"
+                    : "Disconnect"}
                   onclick={(e) => {
                     e.stopPropagation();
                     void app.close(c.uid);
-                  }}>✕</button
+                  }}
                 >
+                  ✕
+                </button>
               </div>
             </li>
           {/each}
@@ -187,9 +225,15 @@
     <section>
       <div class="section-head">
         <h2>Hosts</h2>
-        <button type="button" class="icon-btn add" title="New connection" aria-label="New connection" onclick={onnew}
-          >+</button
+        <button
+          type="button"
+          class="icon-btn add"
+          title="New connection"
+          aria-label="New connection"
+          onclick={onnew}
         >
+          +
+        </button>
       </div>
 
       {#if app.hostsError}
@@ -218,8 +262,22 @@
           title={app.hiddenOpen ? "Collapse hidden hosts" : "Show hidden hosts"}
           onclick={() => (app.hiddenOpen = !app.hiddenOpen)}
         >
-          <svg class="chev" class:open={app.hiddenOpen} width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-            <path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+          <svg
+            class="chev"
+            class:open={app.hiddenOpen}
+            width="10"
+            height="10"
+            viewBox="0 0 10 10"
+            aria-hidden="true"
+          >
+            <path
+              d="M3.5 2l3 3-3 3"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </svg>
           Hidden ({hiddenHosts.length})
         </button>
@@ -231,19 +289,29 @@
       {/if}
 
       {#if app.hostsLoaded && app.hosts.length === 0 && !app.hostsError}
-        <p class="hint">No hosts yet. Hosts from ~/.ssh/config show up here; add others with “New connection”.</p>
+        <p class="hint">
+          No hosts yet. Hosts from ~/.ssh/config show up here; add others with
+          “New connection”.
+        </p>
       {/if}
     </section>
   </div>
 
   <footer>
-    <button type="button" class="btn new" onclick={onnew}>New connection</button>
+    <button type="button" class="btn new" onclick={onnew}>
+      New connection
+    </button>
     <AppearancePicker />
   </footer>
 </aside>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.host)} onclose={closeMenu} />
+  <ContextMenu
+    x={menu.x}
+    y={menu.y}
+    items={menuItems(menu.host)}
+    onclose={closeMenu}
+  />
 {/if}
 
 <ConfirmDialog

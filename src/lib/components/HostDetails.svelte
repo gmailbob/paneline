@@ -1,8 +1,19 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { HostDetails, HostEntry, SessionInfo, TestResult } from "$lib/api";
+  import type {
+    HostDetails,
+    HostEntry,
+    SessionInfo,
+    TestResult,
+  } from "$lib/api";
   import { api } from "$lib/backend";
-  import { app, DEFAULT_SESSION, errText, isLive, SESSION_RE } from "$lib/stores/app.svelte";
+  import {
+    app,
+    DEFAULT_SESSION,
+    errText,
+    isLive,
+    SESSION_RE,
+  } from "$lib/stores/app.svelte";
   import TestResultView from "./TestResultView.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ErrorView from "./ErrorView.svelte";
@@ -36,10 +47,14 @@
     if (!sessionsError || !test || test.ok) return false;
     if (test.error?.trim() === sessionsError.trim()) return true;
     const a = explainError(test.error).kind;
-    return a !== "unknown" && a !== "empty" && a === explainError(sessionsError).kind;
+    return (
+      a !== "unknown" && a !== "empty" && a === explainError(sessionsError).kind
+    );
   });
   /** Sessions were never requested for this host (it isn't known to work yet). */
-  const notLoaded = $derived(sessions === null && !sessionsError && !sessionsLoading);
+  const notLoaded = $derived(
+    sessions === null && !sessionsError && !sessionsLoading,
+  );
 
   $effect(() => {
     const t = setInterval(() => (now = Date.now() / 1000), 30_000);
@@ -109,10 +124,15 @@
     if (d < 3600) return `${Math.max(1, Math.round(d / 60))} min ago`;
     if (d < 86400) return `${Math.round(d / 3600)} h ago`;
     if (d < 30 * 86400) return `${Math.round(d / 86400)} d ago`;
-    return new Date(unix * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    return new Date(unix * 1000).toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
   }
   const when = (unix: number) => new Date(unix * 1000).toLocaleString();
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const plural = (n: number, word: string) =>
+    `${n} ${word}${n === 1 ? "" : "s"}`;
 
   function askKill(s: SessionInfo) {
     killError = null;
@@ -126,8 +146,10 @@
     const mine = !!ours(s.name);
     const others = s.attached - (mine ? 1 : 0);
     let m = `This ends every program running in it (${plural(s.windows, "window")}): shells, editors, builds, Claude Code. It can’t be undone.`;
-    if (mine) m += " Paneline is connected to this session: that connection will end.";
-    if (others > 0) m += ` ${others === 1 ? "Another client is" : `${others} other clients are`} attached and will be detached.`;
+    if (mine)
+      m += " Paneline is connected to this session: that connection will end.";
+    if (others > 0)
+      m += ` ${others === 1 ? "Another client is" : `${others} other clients are`} attached and will be detached.`;
     return m;
   });
 
@@ -160,7 +182,14 @@
       }
     } catch (e) {
       if (host.id === id)
-        test = { ok: false, latencyMs: null, os: null, tmuxVersion: null, claudeVersion: null, error: errText(e) };
+        test = {
+          ok: false,
+          latencyMs: null,
+          os: null,
+          tmuxVersion: null,
+          claudeVersion: null,
+          error: errText(e),
+        };
     } finally {
       testing = false;
     }
@@ -188,10 +217,18 @@
       <div>
         <h1>{host.name}</h1>
         <p class="sub">
-          {host.source === "sshConfig" ? "From ~/.ssh/config" : "Saved connection"}
+          {host.source === "sshConfig"
+            ? "From ~/.ssh/config"
+            : "Saved connection"}
           {#if app.isHidden(host.id)}
             · Hidden from the host list
-            <button type="button" class="more inline" onclick={() => app.setHidden(host.id, false)}>Unhide</button>
+            <button
+              type="button"
+              class="more inline"
+              onclick={() => app.setHidden(host.id, false)}
+            >
+              Unhide
+            </button>
           {/if}
         </p>
       </div>
@@ -199,7 +236,9 @@
 
     {#if detailsError}
       <div class="resolve">
-        <div class="resolve-title">Couldn’t read this host’s ssh settings (ssh -G)</div>
+        <div class="resolve-title">
+          Couldn’t read this host’s ssh settings (ssh -G)
+        </div>
         <pre class="resolve-error">{detailsError}</pre>
       </div>
     {:else}
@@ -215,13 +254,29 @@
           {#if details}
             {@const ids = details.identityFiles}
             {#if ids.length === 0}
-              <span class="muted" title="No identity file is set or none of the configured files exist: ssh uses keys from ssh-agent and its default key files">ssh-agent / defaults</span>
+              <span
+                class="muted"
+                title="No identity file is set or none of the configured files exist: ssh uses keys from ssh-agent and its default key files"
+              >
+                ssh-agent / defaults
+              </span>
             {:else}
-              {#each showAllIds ? ids : ids.slice(0, IDS_SHOWN) as f (f)}<div class="id-file" title={f}>{f}</div>{/each}
-              {#if ids.length > IDS_SHOWN}
-                <button type="button" class="more" onclick={() => (showAllIds = !showAllIds)}
-                  >{showAllIds ? "Show fewer" : `+${ids.length - IDS_SHOWN} more`}</button
+              {#each showAllIds ? ids : ids.slice(0, IDS_SHOWN) as f (f)}<div
+                  class="id-file"
+                  title={f}
                 >
+                  {f}
+                </div>{/each}
+              {#if ids.length > IDS_SHOWN}
+                <button
+                  type="button"
+                  class="more"
+                  onclick={() => (showAllIds = !showAllIds)}
+                >
+                  {showAllIds
+                    ? "Show fewer"
+                    : `+${ids.length - IDS_SHOWN} more`}
+                </button>
               {/if}
             {/if}
           {:else}…{/if}
@@ -247,14 +302,25 @@
       <button type="button" class="btn" onclick={runTest} disabled={testing}>
         {testing ? "Testing…" : "Test"}
       </button>
-      <button type="submit" class="btn primary" disabled={!sessionValid || connecting}>Connect</button>
+      <button
+        type="submit"
+        class="btn primary"
+        disabled={!sessionValid || connecting}
+      >
+        Connect
+      </button>
     </form>
     {#if !sessionValid}
-      <p class="field-error">Session names may contain letters, digits, “-”, “_” and “.”.</p>
+      <p class="field-error">
+        Session names may contain letters, digits, “-”, “_” and “.”.
+      </p>
     {/if}
 
     {#if testing}
-      <p class="testing"><span class="spinner" aria-hidden="true"></span>Running an ssh round trip…</p>
+      <p class="testing">
+        <span class="spinner" aria-hidden="true"></span>Running an ssh round
+        trip…
+      </p>
     {:else if test}
       <TestResultView result={test} target={host.target} hostId={host.id} />
     {/if}
@@ -265,26 +331,51 @@
         {#if sessions?.length}<span class="count">{sessions.length}</span>{/if}
         <div class="spacer"></div>
         {#if !notLoaded}
-          <button type="button" class="refresh" onclick={loadSessions} disabled={sessionsLoading} title="List the tmux sessions on this host again">
-            {#if sessionsLoading}<span class="spinner sm" aria-hidden="true"></span>{/if}
+          <button
+            type="button"
+            class="refresh"
+            onclick={loadSessions}
+            disabled={sessionsLoading}
+            title="List the tmux sessions on this host again"
+          >
+            {#if sessionsLoading}<span class="spinner sm" aria-hidden="true"
+              ></span>{/if}
             {sessionsLoading ? "Loading…" : "Refresh"}
           </button>
         {/if}
       </div>
 
       {#if sameAsTest}
-        <p class="sess-empty">Couldn’t list sessions: ssh failed with the error above.</p>
+        <p class="sess-empty">
+          Couldn’t list sessions: ssh failed with the error above.
+        </p>
       {:else if sessionsError}
-        <ErrorView title="Couldn’t list sessions" text={sessionsError} target={host.target} hostId={host.id} />
+        <ErrorView
+          title="Couldn’t list sessions"
+          text={sessionsError}
+          target={host.target}
+          hostId={host.id}
+        />
       {:else if notLoaded}
-        <div class="sess-empty not-loaded" title="Sessions are listed automatically once ssh has worked for this host">
+        <div
+          class="sess-empty not-loaded"
+          title="Sessions are listed automatically once ssh has worked for this host"
+        >
           <span>Not loaded yet</span>
-          <button type="button" class="btn sm" onclick={loadSessions}>Load sessions</button>
+          <button type="button" class="btn sm" onclick={loadSessions}>
+            Load sessions
+          </button>
         </div>
       {:else if sessions === null}
-        <p class="testing"><span class="spinner" aria-hidden="true"></span>Listing tmux sessions…</p>
+        <p class="testing">
+          <span class="spinner" aria-hidden="true"></span>Listing tmux sessions…
+        </p>
       {:else if sessions.length === 0}
-        <p class="sess-empty">No tmux sessions on this host. Connect starts “{sessionValid ? session : DEFAULT_SESSION}”.</p>
+        <p class="sess-empty">
+          No tmux sessions on this host. Connect starts “{sessionValid
+            ? session
+            : DEFAULT_SESSION}”.
+        </p>
       {:else}
         <ul class="sess-list" class:stale={sessionsLoading}>
           {#each sessions as s (s.name)}
@@ -293,39 +384,62 @@
               <div class="sess-info">
                 <div class="sess-line">
                   <span class="sess-name mono" title={s.name}>{s.name}</span>
-                  {#if mine}<span class="tag pl" title="Paneline is connected to this session">Paneline</span>{/if}
-                  {#if s.attached > 0}
-                    <span class="tag att" title={`${plural(s.attached, "client")} attached${mine ? " (incl. Paneline)" : ""}`}
-                      >attached{s.attached > 1 ? ` · ${s.attached}` : ""}</span
+                  {#if mine}<span
+                      class="tag pl"
+                      title="Paneline is connected to this session"
                     >
+                      Paneline
+                    </span>{/if}
+                  {#if s.attached > 0}
+                    <span
+                      class="tag att"
+                      title={`${plural(s.attached, "client")} attached${mine ? " (incl. Paneline)" : ""}`}
+                    >
+                      attached{s.attached > 1 ? ` · ${s.attached}` : ""}
+                    </span>
                   {/if}
                 </div>
                 <div class="sess-meta">
                   {plural(s.windows, "window")} ·
-                  <span title={`Created ${when(s.created)}`}>created {ago(s.created)}</span> ·
-                  <span title={`Last activity ${when(s.activity)}`}>active {ago(s.activity)}</span>
+                  <span title={`Created ${when(s.created)}`}>
+                    created {ago(s.created)}
+                  </span>
+                  ·
+                  <span title={`Last activity ${when(s.activity)}`}>
+                    active {ago(s.activity)}
+                  </span>
                 </div>
               </div>
               <button
                 type="button"
                 class="btn sm"
-                title={mine ? "Show Paneline’s connection to this session" : `Connect to “${s.name}”`}
+                title={mine
+                  ? "Show Paneline’s connection to this session"
+                  : `Connect to “${s.name}”`}
                 disabled={connecting}
-                onclick={() => open(s.name)}>{mine ? "Show" : "Attach"}</button
+                onclick={() => open(s.name)}
               >
+                {mine ? "Show" : "Attach"}
+              </button>
               <button
                 type="button"
                 class="btn sm kill"
                 title="Kill this session and every program in it"
                 disabled={killing !== null}
-                onclick={() => askKill(s)}>{killing === s.name ? "Killing…" : "Kill"}</button
+                onclick={() => askKill(s)}
               >
+                {killing === s.name ? "Killing…" : "Kill"}
+              </button>
             </li>
           {/each}
         </ul>
       {/if}
       {#if killError}
-        <ErrorView title={`Couldn’t kill “${killError.name}”`} text={killError.text} target={host.target} />
+        <ErrorView
+          title={`Couldn’t kill “${killError.name}”`}
+          text={killError.text}
+          target={host.target}
+        />
       {/if}
     </section>
   </div>

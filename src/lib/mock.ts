@@ -104,12 +104,19 @@ export const MOCK_VIEWS = [
 export type MockView = (typeof MOCK_VIEWS)[number];
 
 function currentView(): MockView {
-  const v = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("mockView");
-  return (MOCK_VIEWS as readonly string[]).includes(v ?? "") ? (v as MockView) : "default";
+  const v =
+    typeof location === "undefined"
+      ? null
+      : new URLSearchParams(location.search).get("mockView");
+  return (MOCK_VIEWS as readonly string[]).includes(v ?? "")
+    ? (v as MockView)
+    : "default";
 }
 
-const LONG_HOST = "build-runner-eu-west-1-c5-9xlarge-0042.ci.example-corporation.internal";
-const LONG_SAVED = "Analytics warehouse — primary (eu-central-1, read-only replica)";
+const LONG_HOST =
+  "build-runner-eu-west-1-c5-9xlarge-0042.ci.example-corporation.internal";
+const LONG_SAVED =
+  "Analytics warehouse — primary (eu-central-1, read-only replica)";
 const LONG_SESSION = "release-2026.12-hotfix_branch";
 
 const SSH_ERROR = [
@@ -140,8 +147,8 @@ const LIST_SCRIPT =
   `case "$out" in *"no server running"*|*"error connecting"*) echo PL_NO_SERVER;; *) echo "$out" >&2; exit 1;; esac'`;
 const ATTACH_SCRIPT = `sh -c '${PREAMBLE}exec tmux -u -C new-session -A -s paneline'`;
 const TEST_SCRIPT =
-  "sh -c 'echo PL_OK; echo \"PL_OS=$(uname -sm 2>/dev/null)\"; if [ -r /etc/os-release ]; then v=$(sed -n \"s/^PRETTY_NAME=//p\" /etc/os-release 2>/dev/null | head -n 1); " +
-  "[ -n \"$v\" ] && echo \"PL_PRETTY=$v\"; fi; v=$(tmux -V 2>/dev/null) && [ -n \"$v\" ] && echo \"PL_TMUX=$v\"; exit 0'";
+  'sh -c \'echo PL_OK; echo "PL_OS=$(uname -sm 2>/dev/null)"; if [ -r /etc/os-release ]; then v=$(sed -n "s/^PRETTY_NAME=//p" /etc/os-release 2>/dev/null | head -n 1); ' +
+  '[ -n "$v" ] && echo "PL_PRETTY=$v"; fi; v=$(tmux -V 2>/dev/null) && [ -n "$v" ] && echo "PL_TMUX=$v"; exit 0\'';
 const gitRefusal = (script: string) =>
   `Invalid user (bob) attempting to run '${script}' instead of a permitted command`;
 const RECONNECT_MESSAGE =
@@ -162,7 +169,12 @@ export function createMockBackend(): { api: Api; events: Events } {
   }
 
   const view = currentView();
-  const alias = (name: string): HostEntry => ({ id: `ssh:${name}`, name, source: "sshConfig", target: { kind: "alias", alias: name } });
+  const alias = (name: string): HostEntry => ({
+    id: `ssh:${name}`,
+    name,
+    source: "sshConfig",
+    target: { kind: "alias", alias: name },
+  });
   const gitHosts = [alias(GIT_HOST), alias(GIT_HIDDEN)];
   const sshConfigHosts: HostEntry[] =
     view === "noHosts"
@@ -174,45 +186,70 @@ export function createMockBackend(): { api: Api; events: Events } {
           : [alias("devbox"), ...gitHosts];
   // Per-Mac settings (settings.json): one git host hidden, only devbox known to work.
   // `?mockTheme=<id>` starts with a saved terminal theme (any string, to try unknown ids too).
-  const savedTheme = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("mockTheme");
-  let settings: Settings = { hiddenHosts: [`ssh:${GIT_HIDDEN}`], workingHosts: ["ssh:devbox"], terminalTheme: savedTheme, terminalFont: null, terminalFontSize: null };
-  const copySettings = (): Settings => ({ ...settings, hiddenHosts: [...settings.hiddenHosts], workingHosts: [...settings.workingHosts] });
-  const isGit = (t: ConnTarget) => t.kind === "alias" && (t.alias === GIT_HOST || t.alias === GIT_HIDDEN);
-  let saved: SavedConnection[] = view === "noHosts" ? [] : [
-    {
-      id: "saved-1",
-      name: "staging",
-      target: {
-        kind: "manual",
-        host: "staging.example.internal",
-        user: "deploy",
-        port: 2222,
-        identityFile: "~/.ssh/id_ed25519",
-        proxyJump: "bastion",
-        options: [],
-      },
-    },
-    ...(view === "longNames"
-      ? [
+  const savedTheme =
+    typeof location === "undefined"
+      ? null
+      : new URLSearchParams(location.search).get("mockTheme");
+  let settings: Settings = {
+    hiddenHosts: [`ssh:${GIT_HIDDEN}`],
+    workingHosts: ["ssh:devbox"],
+    terminalTheme: savedTheme,
+    terminalFont: null,
+    terminalFontSize: null,
+  };
+  const copySettings = (): Settings => ({
+    ...settings,
+    hiddenHosts: [...settings.hiddenHosts],
+    workingHosts: [...settings.workingHosts],
+  });
+  const isGit = (t: ConnTarget) =>
+    t.kind === "alias" && (t.alias === GIT_HOST || t.alias === GIT_HIDDEN);
+  let saved: SavedConnection[] =
+    view === "noHosts"
+      ? []
+      : [
           {
-            id: "saved-2",
-            name: LONG_SAVED,
+            id: "saved-1",
+            name: "staging",
             target: {
               kind: "manual",
-              host: "warehouse-primary.analytics.eu-central-1.example-corporation.internal",
-              user: "readonly_analytics_service",
-              port: 5022,
-              identityFile: "~/.ssh/keys/analytics/warehouse-readonly-2026-rotation.ed25519",
-              proxyJump: "jump-user@bastion-a.eu-central-1.example-corporation.internal:2222",
+              host: "staging.example.internal",
+              user: "deploy",
+              port: 2222,
+              identityFile: "~/.ssh/id_ed25519",
+              proxyJump: "bastion",
               options: [],
             },
-          } satisfies SavedConnection,
-        ]
-      : []),
-  ];
+          },
+          ...(view === "longNames"
+            ? [
+                {
+                  id: "saved-2",
+                  name: LONG_SAVED,
+                  target: {
+                    kind: "manual",
+                    host: "warehouse-primary.analytics.eu-central-1.example-corporation.internal",
+                    user: "readonly_analytics_service",
+                    port: 5022,
+                    identityFile:
+                      "~/.ssh/keys/analytics/warehouse-readonly-2026-rotation.ed25519",
+                    proxyJump:
+                      "jump-user@bastion-a.eu-central-1.example-corporation.internal:2222",
+                    options: [],
+                  },
+                } satisfies SavedConnection,
+              ]
+            : []),
+        ];
   const conns = new Map<string, MockConn>();
   // tmux sessions per host name; `others` = clients attached from outside Paneline.
-  type MockSession = { name: string; windows: number; others: number; created: number; activity: number };
+  type MockSession = {
+    name: string;
+    windows: number;
+    others: number;
+    created: number;
+    activity: number;
+  };
   const t0 = Math.floor(Date.now() / 1000);
   const hostSessions = new Map<string, MockSession[]>([
     [
@@ -220,9 +257,27 @@ export function createMockBackend(): { api: Api; events: Events } {
       view === "sessionsEmpty"
         ? []
         : [
-            { name: "paneline", windows: 2, others: 0, created: t0 - 3 * 86400 - 3600, activity: t0 - 2 * 60 },
-            { name: "work", windows: 4, others: 1, created: t0 - 9 * 86400, activity: t0 - 3 * 3600 },
-            { name: "claude-refactor", windows: 1, others: 0, created: t0 - 26 * 3600, activity: t0 - 50 * 60 },
+            {
+              name: "paneline",
+              windows: 2,
+              others: 0,
+              created: t0 - 3 * 86400 - 3600,
+              activity: t0 - 2 * 60,
+            },
+            {
+              name: "work",
+              windows: 4,
+              others: 1,
+              created: t0 - 9 * 86400,
+              activity: t0 - 3 * 3600,
+            },
+            {
+              name: "claude-refactor",
+              windows: 1,
+              others: 0,
+              created: t0 - 26 * 3600,
+              activity: t0 - 50 * 60,
+            },
           ],
     ],
   ]);
@@ -238,10 +293,16 @@ export function createMockBackend(): { api: Api; events: Events } {
     line: "",
   });
 
-  function paneSizes(c: MockConn, w: MockWindow): { width: number; height: number }[] {
+  function paneSizes(
+    c: MockConn,
+    w: MockWindow,
+  ): { width: number; height: number }[] {
     if (w.panes.length === 1) return [{ width: c.cols, height: c.rows }];
     const left = Math.floor((c.cols - 1) / 2);
-    return w.panes.map((_, i) => ({ width: i === 0 ? left : c.cols - left - 1, height: c.rows }));
+    return w.panes.map((_, i) => ({
+      width: i === 0 ? left : c.cols - left - 1,
+      height: c.rows,
+    }));
   }
 
   function emitLayout(c: MockConn) {
@@ -256,20 +317,43 @@ export function createMockBackend(): { api: Api; events: Events } {
         title: p.title,
         currentCommand: p.command,
       }));
-      return { id: w.id, index: wi, name: w.name, active: wi === c.active, panes };
+      return {
+        id: w.id,
+        index: wi,
+        name: w.name,
+        active: wi === c.active,
+        panes,
+      };
     });
     const e: LayoutEvent = { connId: c.id, sessionName: c.session, windows };
     listeners.layout.forEach((cb) => cb(e));
   }
-  function emitState(connId: string, status: ConnStatus, message: string | null = null) {
+  function emitState(
+    connId: string,
+    status: ConnStatus,
+    message: string | null = null,
+  ) {
     listeners.state.forEach((cb) => cb({ connId, status, message }));
   }
   function out(c: MockConn, p: MockPane, s: string) {
     const e: OutputEvent = { connId: c.id, paneId: p.id, dataB64: b64(s) };
     listeners.output.forEach((cb) => cb(e));
   }
-  function restore(c: MockConn, p: MockPane, data: string, cursorX: number, cursorY: number) {
-    const e: RestoreEvent = { connId: c.id, paneId: p.id, dataB64: b64(data), cursorX, cursorY, alternate: p.alternate };
+  function restore(
+    c: MockConn,
+    p: MockPane,
+    data: string,
+    cursorX: number,
+    cursorY: number,
+  ) {
+    const e: RestoreEvent = {
+      connId: c.id,
+      paneId: p.id,
+      dataB64: b64(data),
+      cursorX,
+      cursorY,
+      alternate: p.alternate,
+    };
     listeners.restore.forEach((cb) => cb(e));
   }
 
@@ -280,8 +364,11 @@ export function createMockBackend(): { api: Api; events: Events } {
       "}",
     ];
     const rows: string[] = [];
-    for (let i = 0; i < c.rows - 1; i++) rows.push(lines[i] ?? "\x1b[34m~\x1b[0m");
-    rows.push(`\x1b[7m src/main.rs                                   1,1  All \x1b[0m`);
+    for (let i = 0; i < c.rows - 1; i++)
+      rows.push(lines[i] ?? "\x1b[34m~\x1b[0m");
+    rows.push(
+      `\x1b[7m src/main.rs                                   1,1  All \x1b[0m`,
+    );
     return rows.join("\r\n");
   }
 
@@ -330,7 +417,12 @@ export function createMockBackend(): { api: Api; events: Events } {
     if (t === "clear") return out(c, p, "\x1b[H\x1b[2J" + PROMPT);
     if (t === "ls") return out(c, p, lsOutput() + "\r\n" + PROMPT);
     if (t === "") return out(c, p, PROMPT);
-    out(c, p, `\x1b[2mmock: ran ${JSON.stringify(t.length > 60 ? t.slice(0, 60) + "…" : t)}\x1b[0m\r\n` + PROMPT);
+    out(
+      c,
+      p,
+      `\x1b[2mmock: ran ${JSON.stringify(t.length > 60 ? t.slice(0, 60) + "…" : t)}\x1b[0m\r\n` +
+        PROMPT,
+    );
   }
 
   function find(connId: string, paneId: string) {
@@ -344,28 +436,52 @@ export function createMockBackend(): { api: Api; events: Events } {
   }
 
   const targetName = (t: ConnTarget) => (t.kind === "alias" ? t.alias : t.host);
-  const connsOf = (host: string, session: string) => [...conns.values()].filter((c) => c.host === host && c.session === session);
+  const connsOf = (host: string, session: string) =>
+    [...conns.values()].filter((c) => c.host === host && c.session === session);
 
   const api: Api = {
     listHosts: async () => [
       ...sshConfigHosts,
-      ...saved.map((s): HostEntry => ({ id: s.id, name: s.name, source: "saved", target: s.target })),
+      ...saved.map((s): HostEntry => ({
+        id: s.id,
+        name: s.name,
+        source: "saved",
+        target: s.target,
+      })),
     ],
     resolveHost: async (target: ConnTarget): Promise<HostDetails> => {
       await delay(120);
-      if (target.kind === "alias" && target.alias === "broken") throw RESOLVE_ERROR;
+      if (target.kind === "alias" && target.alias === "broken")
+        throw RESOLVE_ERROR;
       if (isGit(target) && target.kind === "alias")
-        return { hostname: target.alias, user: "git", port: 22, identityFiles: ["~/.ssh/id_ed25519"], proxyJump: null };
+        return {
+          hostname: target.alias,
+          user: "git",
+          port: 22,
+          identityFiles: ["~/.ssh/id_ed25519"],
+          proxyJump: null,
+        };
       if (target.kind === "alias")
         // No IdentityFile in the config and no default key file on disk: ssh-agent only.
-        return { hostname: "devbox.corp.example.com", user: "bob", port: 22, identityFiles: [], proxyJump: null };
+        return {
+          hostname: "devbox.corp.example.com",
+          user: "bob",
+          port: 22,
+          identityFiles: [],
+          proxyJump: null,
+        };
       return {
         hostname: target.host,
         user: target.user ?? "bob",
         port: target.port ?? 22,
         identityFiles: target.identityFile
           ? target.port === 5022
-            ? [target.identityFile, "~/.ssh/id_ed25519", "~/.ssh/id_rsa", "~/.ssh/id_ecdsa"]
+            ? [
+                target.identityFile,
+                "~/.ssh/id_ed25519",
+                "~/.ssh/id_rsa",
+                "~/.ssh/id_ecdsa",
+              ]
             : [target.identityFile, "~/.ssh/id_rsa"]
           : ["~/.ssh/id_ed25519"],
         proxyJump: target.proxyJump,
@@ -391,8 +507,17 @@ export function createMockBackend(): { api: Api; events: Events } {
         else host = w;
       }
       if (!host) throw "no host in command";
-      if (!user && !port && !identityFile && !proxyJump && host === "devbox") return { kind: "alias", alias: host };
-      return { kind: "manual", host, user, port, identityFile, proxyJump, options: [] };
+      if (!user && !port && !identityFile && !proxyJump && host === "devbox")
+        return { kind: "alias", alias: host };
+      return {
+        kind: "manual",
+        host,
+        user,
+        port,
+        identityFile,
+        proxyJump,
+        options: [],
+      };
     },
     saveConnection: async (conn: SavedConnection) => {
       const s = { ...conn, id: conn.id || `saved-${Date.now()}` };
@@ -405,9 +530,23 @@ export function createMockBackend(): { api: Api; events: Events } {
     testConnection: async (target: ConnTarget): Promise<TestResult> => {
       await delay(700);
       if (isGit(target))
-        return { ok: false, latencyMs: null, os: null, tmuxVersion: null, claudeVersion: null, error: gitRefusal(TEST_SCRIPT) };
+        return {
+          ok: false,
+          latencyMs: null,
+          os: null,
+          tmuxVersion: null,
+          claudeVersion: null,
+          error: gitRefusal(TEST_SCRIPT),
+        };
       if (target.kind === "alias" && target.alias === "devbox")
-        return { ok: true, latencyMs: 38, os: "Linux x86_64 · Ubuntu 24.04.1 LTS", tmuxVersion: "tmux 3.4", claudeVersion: "2.1.3 (Claude Code)", error: null };
+        return {
+          ok: true,
+          latencyMs: 38,
+          os: "Linux x86_64 · Ubuntu 24.04.1 LTS",
+          tmuxVersion: "tmux 3.4",
+          claudeVersion: "2.1.3 (Claude Code)",
+          error: null,
+        };
       return {
         ok: false,
         latencyMs: null,
@@ -434,7 +573,9 @@ export function createMockBackend(): { api: Api; events: Events } {
           windows: live[0]?.windows.length ?? x.windows,
           attached: x.others + live.length,
           created: x.created,
-          activity: live.length ? Math.floor(Date.now() / 1000) - 5 : x.activity,
+          activity: live.length
+            ? Math.floor(Date.now() / 1000) - 5
+            : x.activity,
         };
       });
     },
@@ -447,20 +588,30 @@ export function createMockBackend(): { api: Api; events: Events } {
     },
     markHostWorking: async (id: string) => {
       await delay(40);
-      if (!settings.workingHosts.includes(id)) settings = { ...settings, workingHosts: [...settings.workingHosts, id] };
+      if (!settings.workingHosts.includes(id))
+        settings = {
+          ...settings,
+          workingHosts: [...settings.workingHosts, id],
+        };
       return copySettings();
     },
     setTerminalTheme: async (id: string | null) => {
       await delay(40);
       // Same rule as the backend: a lowercase slug or null.
-      if (id !== null && !/^[a-z0-9-]{1,40}$/.test(id)) throw `invalid terminal theme id: ${JSON.stringify(id)}`;
+      if (id !== null && !/^[a-z0-9-]{1,40}$/.test(id))
+        throw `invalid terminal theme id: ${JSON.stringify(id)}`;
       settings = { ...settings, terminalTheme: id };
       return copySettings();
     },
     setTerminalFont: async (font: string | null, size: number | null) => {
       await delay(40);
-      if (font !== null && !/^[a-z0-9-]{1,40}$/.test(font)) throw `invalid terminal font id: ${JSON.stringify(font)}`;
-      if (size !== null && !(Number.isInteger(size) && size >= 10 && size <= 20)) throw `font size ${size} out of range`;
+      if (font !== null && !/^[a-z0-9-]{1,40}$/.test(font))
+        throw `invalid terminal font id: ${JSON.stringify(font)}`;
+      if (
+        size !== null &&
+        !(Number.isInteger(size) && size >= 10 && size <= 20)
+      )
+        throw `font size ${size} out of range`;
       settings = { ...settings, terminalFont: font, terminalFontSize: size };
       return copySettings();
     },
@@ -468,8 +619,12 @@ export function createMockBackend(): { api: Api; events: Events } {
       await delay(250);
       const name = targetName(target);
       const list = hostSessions.get(name) ?? [];
-      if (!list.some((x) => x.name === session)) throw `can't find session: ${session}`;
-      hostSessions.set(name, list.filter((x) => x.name !== session));
+      if (!list.some((x) => x.name === session))
+        throw `can't find session: ${session}`;
+      hostSessions.set(
+        name,
+        list.filter((x) => x.name !== session),
+      );
       // Like the backend: tmux sends a bare %exit to attached clients, which ends in "disconnected".
       for (const c of connsOf(name, session)) {
         conns.delete(c.id);
@@ -481,26 +636,82 @@ export function createMockBackend(): { api: Api; events: Events } {
       const name = targetName(target);
       const windows: MockWindow[] =
         view === "confirmKill" || view === "sessionEnded"
-          ? [{ id: `@${winSeq++}`, name: "zsh", panes: [newPane()], activePane: 0 }]
+          ? [
+              {
+                id: `@${winSeq++}`,
+                name: "zsh",
+                panes: [newPane()],
+                activePane: 0,
+              },
+            ]
           : [
-              { id: `@${winSeq++}`, name: "zsh", panes: [newPane()], activePane: 0 },
-              { id: `@${winSeq++}`, name: "server", panes: [newPane("tail"), newPane("vim")], activePane: 0 },
+              {
+                id: `@${winSeq++}`,
+                name: "zsh",
+                panes: [newPane()],
+                activePane: 0,
+              },
+              {
+                id: `@${winSeq++}`,
+                name: "server",
+                panes: [newPane("tail"), newPane("vim")],
+                activePane: 0,
+              },
             ];
       if (view === "manyWindows" || view === "longNames") {
-        const names = ["build", "logs", "claude", "htop", "deploy-staging-eu-west-1-canary", "psql", "notes", "k9s", "tests", "docs", "scratch", "ssh-tunnel", "release-notes-2026.12", "cargo watch"];
-        for (const n of names) windows.push({ id: `@${winSeq++}`, name: n, panes: [newPane(n.split(" ")[0])], activePane: 0 });
+        const names = [
+          "build",
+          "logs",
+          "claude",
+          "htop",
+          "deploy-staging-eu-west-1-canary",
+          "psql",
+          "notes",
+          "k9s",
+          "tests",
+          "docs",
+          "scratch",
+          "ssh-tunnel",
+          "release-notes-2026.12",
+          "cargo watch",
+        ];
+        for (const n of names)
+          windows.push({
+            id: `@${winSeq++}`,
+            name: n,
+            panes: [newPane(n.split(" ")[0])],
+            activePane: 0,
+          });
       }
-      const c: MockConn = { id, host: name, session: session ?? "paneline", windows, active: 0, cols: 120, rows: 36 };
+      const c: MockConn = {
+        id,
+        host: name,
+        session: session ?? "paneline",
+        windows,
+        active: 0,
+        cols: 120,
+        rows: 36,
+      };
       const list = hostSessions.get(name) ?? [];
       if (!list.some((x) => x.name === c.session)) {
         const now = Math.floor(Date.now() / 1000);
-        list.push({ name: c.session, windows: windows.length, others: 0, created: now, activity: now });
+        list.push({
+          name: c.session,
+          windows: windows.length,
+          others: 0,
+          created: now,
+          activity: now,
+        });
       }
       hostSessions.set(name, list);
       if (c.windows[1]) c.windows[1].panes[1].alternate = true;
       conns.set(id, c);
       setTimeout(() => emitState(id, "connecting"), 0);
-      if (view === "connecting" || (view === "multiConn" && name === "devbox" && session === "work")) return id;
+      if (
+        view === "connecting" ||
+        (view === "multiConn" && name === "devbox" && session === "work")
+      )
+        return id;
       if (isGit(target)) {
         setTimeout(() => {
           conns.delete(id);
@@ -511,7 +722,13 @@ export function createMockBackend(): { api: Api; events: Events } {
       if (view === "error" || (view === "multiConn" && name !== "devbox")) {
         setTimeout(() => {
           conns.delete(id);
-          emitState(id, "error", name === "devbox" ? `ssh: connect to host ${name} port 22: Operation timed out` : SSH_ERROR);
+          emitState(
+            id,
+            "error",
+            name === "devbox"
+              ? `ssh: connect to host ${name} port 22: Operation timed out`
+              : SSH_ERROR,
+          );
         }, 400);
         return id;
       }
@@ -520,7 +737,11 @@ export function createMockBackend(): { api: Api; events: Events } {
         emitState(id, "connected");
         emitLayout(c);
         initialScreens(c);
-        if (view === "reconnecting") setTimeout(() => emitState(id, "reconnecting", RECONNECT_MESSAGE), 300);
+        if (view === "reconnecting")
+          setTimeout(
+            () => emitState(id, "reconnecting", RECONNECT_MESSAGE),
+            300,
+          );
       }, 500);
       return id;
     },
@@ -585,14 +806,22 @@ export function createMockBackend(): { api: Api; events: Events } {
       switch (action.type) {
         case "newWindow": {
           const p = newPane();
-          c.windows.push({ id: `@${winSeq++}`, name: "zsh", panes: [p], activePane: 0 });
+          c.windows.push({
+            id: `@${winSeq++}`,
+            name: "zsh",
+            panes: [p],
+            activePane: 0,
+          });
           c.active = c.windows.length - 1;
           emitLayout(c);
           setTimeout(() => restore(c, p, PROMPT, PROMPT_W, 0), 20);
           break;
         }
         case "selectWindow":
-          c.active = Math.max(0, c.windows.findIndex((w) => w.id === action.windowId));
+          c.active = Math.max(
+            0,
+            c.windows.findIndex((w) => w.id === action.windowId),
+          );
           emitLayout(c);
           break;
         case "selectPane":
@@ -615,7 +844,9 @@ export function createMockBackend(): { api: Api; events: Events } {
             setTimeout(() => {
               if (!conns.has(connId)) return;
               const p = newPane();
-              c.windows = [{ id: `@${winSeq++}`, name: "zsh", panes: [p], activePane: 0 }];
+              c.windows = [
+                { id: `@${winSeq++}`, name: "zsh", panes: [p], activePane: 0 },
+              ];
               c.active = 0;
               emitState(connId, "connected");
               emitLayout(c);
@@ -633,7 +864,13 @@ export function createMockBackend(): { api: Api; events: Events } {
     },
     requestRestore: async (connId, paneId) => {
       const { c, p } = find(connId, paneId);
-      restore(c, p, p.alternate ? vimScreen(c) : PROMPT, p.alternate ? 0 : PROMPT_W, 0);
+      restore(
+        c,
+        p,
+        p.alternate ? vimScreen(c) : PROMPT,
+        p.alternate ? 0 : PROMPT_W,
+        0,
+      );
     },
   };
 
@@ -649,7 +886,10 @@ export function createMockBackend(): { api: Api; events: Events } {
 
 // ---------- ?mockView= scenarios (driven like a user would, through the store and the DOM) ----------
 
-async function waitFor<T>(get: () => T | null | undefined, timeoutMs = 3000): Promise<T> {
+async function waitFor<T>(
+  get: () => T | null | undefined,
+  timeoutMs = 3000,
+): Promise<T> {
   const until = Date.now() + timeoutMs;
   for (;;) {
     const v = get();
@@ -660,7 +900,9 @@ async function waitFor<T>(get: () => T | null | undefined, timeoutMs = 3000): Pr
 }
 
 const buttonByText = (text: string, root: ParentNode = document) =>
-  Array.from(root.querySelectorAll("button")).find((b) => b.textContent?.trim() === text && !b.disabled);
+  Array.from(root.querySelectorAll("button")).find(
+    (b) => b.textContent?.trim() === text && !b.disabled,
+  );
 
 async function click(text: string, root?: ParentNode) {
   (await waitFor(() => buttonByText(text, root))).click();
@@ -672,7 +914,9 @@ function fill(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
 }
 
 function shortcut(key: string, opts: KeyboardEventInit = { metaKey: true }) {
-  window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...opts }));
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", { key, bubbles: true, ...opts }),
+  );
 }
 
 /** Put the UI into the state named by `?mockView=`. Called once by the store after init. */
@@ -684,8 +928,13 @@ export async function runScenario(): Promise<void> {
     const h = host(name);
     if (h) await app.connect(h, session);
   };
-  const connected = () => waitFor(() => app.shown?.status === "connected" && app.shown.windows.length > 0, 4000);
-  const dialog = () => waitFor(() => document.querySelector<HTMLDialogElement>("dialog[open]"));
+  const connected = () =>
+    waitFor(
+      () => app.shown?.status === "connected" && app.shown.windows.length > 0,
+      4000,
+    );
+  const dialog = () =>
+    waitFor(() => document.querySelector<HTMLDialogElement>("dialog[open]"));
 
   switch (view) {
     case "empty":
@@ -703,7 +952,9 @@ export async function runScenario(): Promise<void> {
       app.view = { kind: "host", hostId: "ssh:devbox" };
       if (view === "sessionsKill") {
         const row = await waitFor(() =>
-          Array.from(document.querySelectorAll(".sess")).find((r) => r.querySelector(".sess-name")?.textContent === "paneline"),
+          Array.from(document.querySelectorAll(".sess")).find(
+            (r) => r.querySelector(".sess-name")?.textContent === "paneline",
+          ),
         );
         await click("Kill", row);
       }
@@ -719,18 +970,32 @@ export async function runScenario(): Promise<void> {
     case "hostMenu": {
       app.view = { kind: "host", hostId: "saved-1" };
       const row = await waitFor(() =>
-        Array.from(document.querySelectorAll<HTMLElement>(".sidebar .item")).find((r) => r.textContent?.includes("staging")),
+        Array.from(
+          document.querySelectorAll<HTMLElement>(".sidebar .item"),
+        ).find((r) => r.textContent?.includes("staging")),
       );
       await delay(400);
       const r = row.getBoundingClientRect();
-      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + r.height / 2 }));
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: r.left + 60,
+          clientY: r.top + r.height / 2,
+        }),
+      );
       return;
     }
     case "gitHost":
     case "gitHostDetails": {
       app.view = { kind: "host", hostId: `ssh:${GIT_HOST}` };
       await click("Load sessions");
-      if (view === "gitHostDetails") (await waitFor(() => document.querySelector<HTMLDetailsElement>(".sessions details"))).open = true;
+      if (view === "gitHostDetails")
+        (
+          await waitFor(() =>
+            document.querySelector<HTMLDetailsElement>(".sessions details"),
+          )
+        ).open = true;
       return;
     }
     case "gitConnect":
@@ -752,7 +1017,10 @@ export async function runScenario(): Promise<void> {
       const d = await dialog();
       if (view === "newConnectionPaste") {
         await click("Paste command", d);
-        fill(await waitFor(() => d.querySelector("textarea")), "ssh -X -p 2222 deploy@staging.example.internal uptime");
+        fill(
+          await waitFor(() => d.querySelector("textarea")),
+          "ssh -X -p 2222 deploy@staging.example.internal uptime",
+        );
         await click("Fill form", d);
       } else if (view === "newConnectionTest") {
         const inputs = d.querySelectorAll<HTMLInputElement>("input");
@@ -800,7 +1068,9 @@ export async function runScenario(): Promise<void> {
     case "confirmKill":
     case "sessionEnded": {
       const tab = await waitFor(() => document.querySelector(".tab.active"));
-      (await waitFor(() => tab.querySelector<HTMLButtonElement>("button"))).click();
+      (
+        await waitFor(() => tab.querySelector<HTMLButtonElement>("button"))
+      ).click();
       if (view === "sessionEnded") await click("End session", await dialog());
       return;
     }
@@ -814,7 +1084,13 @@ export async function runScenario(): Promise<void> {
       }
       return;
     case "appearance":
-      (await waitFor(() => document.querySelector<HTMLButtonElement>('.sidebar button[aria-label="Appearance"]'))).click();
+      (
+        await waitFor(() =>
+          document.querySelector<HTMLButtonElement>(
+            '.sidebar button[aria-label="Appearance"]',
+          ),
+        )
+      ).click();
       return;
     case "themeDark":
       // Live switch of an already rendered session (as from the picker).
@@ -822,7 +1098,9 @@ export async function runScenario(): Promise<void> {
       await app.setTerminalTheme("one-dark");
       return;
     case "notice":
-      app.flash("tmux: can't find window: @42 (it may have been closed from another client)");
+      app.flash(
+        "tmux: can't find window: @42 (it may have been closed from another client)",
+      );
       return;
   }
 }

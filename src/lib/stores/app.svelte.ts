@@ -1,10 +1,28 @@
 // Application state: hosts, open connections (several at once, one shown), per-pane mode
 // (composer vs raw) and the glue between backend events, the terminal registry and the UI.
-import type { ConnStatus, ConnTarget, HostEntry, LayoutEvent, PaneInfo, Settings, StateEvent, TmuxAction, WindowInfo } from "$lib/api";
+import type {
+  ConnStatus,
+  ConnTarget,
+  HostEntry,
+  LayoutEvent,
+  PaneInfo,
+  Settings,
+  StateEvent,
+  TmuxAction,
+  WindowInfo,
+} from "$lib/api";
 import { api, events, initBackend, mockScenario } from "$lib/backend";
 import { terminals } from "$lib/terminals";
 import { DEFAULT_THEME_ID, presetById, type TerminalPreset } from "$lib/themes";
-import { DEFAULT_FONT_ID, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, fontById, fontSize, type TerminalFont } from "$lib/fonts";
+import {
+  DEFAULT_FONT_ID,
+  FONT_SIZE_DEFAULT,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  fontById,
+  fontSize,
+  type TerminalFont,
+} from "$lib/fonts";
 
 export interface Conn {
   /** Local id, stable for the lifetime of the entry (survives user-triggered reconnects). */
@@ -28,7 +46,10 @@ export interface Conn {
   draft: string;
 }
 
-export type View = { kind: "none" } | { kind: "host"; hostId: string } | { kind: "conn"; uid: number };
+export type View =
+  | { kind: "none" }
+  | { kind: "host"; hostId: string }
+  | { kind: "conn"; uid: number };
 
 export const SESSION_RE = /^[A-Za-z0-9_.-]+$/;
 /** Session name used when the user doesn't pick one (same default as the backend). */
@@ -42,14 +63,16 @@ export function errText(e: unknown): string {
   return String(e);
 }
 
-export const paneKey = (connId: string, paneId: string) => `${connId}/${paneId}`;
+export const paneKey = (connId: string, paneId: string) =>
+  `${connId}/${paneId}`;
 
 export function sameTarget(a: ConnTarget, b: ConnTarget): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** The connection is attached or trying to be (not ended). */
-export const isLive = (c: Conn) => c.status !== "disconnected" && c.status !== "error";
+export const isLive = (c: Conn) =>
+  c.status !== "disconnected" && c.status !== "error";
 
 export function activeWindow(c: Conn): WindowInfo | undefined {
   return c.windows.find((w) => w.active) ?? c.windows[0];
@@ -59,16 +82,26 @@ export function activePane(c: Conn): PaneInfo | undefined {
   return w?.panes.find((p) => p.active) ?? w?.panes[0];
 }
 
-
 type SendItem =
   | { kind: "raw"; paneId: string; data: string }
-  | { kind: "job"; run: () => Promise<void>; resolve: () => void; reject: (e: unknown) => void };
+  | {
+      kind: "job";
+      run: () => Promise<void>;
+      resolve: () => void;
+      reject: (e: unknown) => void;
+    };
 
 class AppStore {
   hosts = $state<HostEntry[]>([]);
   hostsError = $state<string | null>(null);
   hostsLoaded = $state(false);
-  settings = $state<Settings>({ hiddenHosts: [], workingHosts: [], terminalTheme: null, terminalFont: null, terminalFontSize: null });
+  settings = $state<Settings>({
+    hiddenHosts: [],
+    workingHosts: [],
+    terminalTheme: null,
+    terminalFont: null,
+    terminalFontSize: null,
+  });
   /** Sidebar "Hidden" group expanded (remembered for the session only). */
   hiddenOpen = $state(false);
   conns = $state<Conn[]>([]);
@@ -90,15 +123,26 @@ class AppStore {
   private pendingState = new Map<string, StateEvent>();
   private pendingLayout = new Map<string, LayoutEvent>();
   private inFlight = 0;
-  private lastSize = new Map<string, { cols: number; rows: number; sent: boolean }>();
+  private lastSize = new Map<
+    string,
+    { cols: number; rows: number; sent: boolean }
+  >();
   private resizeTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Settings as last confirmed by the backend, and the fields with a write in flight. */
-  private saved: Settings = { hiddenHosts: [], workingHosts: [], terminalTheme: null, terminalFont: null, terminalFontSize: null };
+  private saved: Settings = {
+    hiddenHosts: [],
+    workingHosts: [],
+    terminalTheme: null,
+    terminalFont: null,
+    terminalFontSize: null,
+  };
   private saving = new Set<keyof Settings>();
 
   get shown(): Conn | undefined {
     const v = this.view;
-    return v.kind === "conn" ? this.conns.find((c) => c.uid === v.uid) : undefined;
+    return v.kind === "conn"
+      ? this.conns.find((c) => c.uid === v.uid)
+      : undefined;
   }
 
   /** Colour preset of the terminal area (unknown ids fall back to the default). */
@@ -118,7 +162,9 @@ class AppStore {
 
   get selectedHost(): HostEntry | undefined {
     const v = this.view;
-    return v.kind === "host" ? this.hosts.find((h) => h.id === v.hostId) : undefined;
+    return v.kind === "host"
+      ? this.hosts.find((h) => h.id === v.hostId)
+      : undefined;
   }
 
   byId(connId: string): Conn | undefined {
@@ -162,7 +208,12 @@ class AppStore {
     $effect.root(() => {
       $effect(() => terminals.setTheme(this.termPreset.theme));
       $effect(() => terminals.setFont(this.termFont.css, this.termFontSize));
-      $effect(() => document.documentElement.style.setProperty("--term-mono", this.termFont.css));
+      $effect(() =>
+        document.documentElement.style.setProperty(
+          "--term-mono",
+          this.termFont.css,
+        ),
+      );
     });
     terminals.hooks = {
       isRaw: (connId, paneId) => this.isRaw(connId, paneId),
@@ -214,7 +265,8 @@ class AppStore {
   /** Take settings returned by the backend, keeping choices that are still being saved. */
   private adopt(s: Settings): void {
     const next = { ...s };
-    for (const k of this.saving) (next as unknown as Record<string, unknown>)[k] = this.settings[k];
+    for (const k of this.saving)
+      (next as unknown as Record<string, unknown>)[k] = this.settings[k];
     this.settings = next;
   }
 
@@ -224,7 +276,11 @@ class AppStore {
    * with the latest values afterwards, so what is saved is always the last choice. On failure
    * the fields go back to the last saved values.
    */
-  private async persist(keys: (keyof Settings)[], write: () => Promise<Settings>, what: string): Promise<void> {
+  private async persist(
+    keys: (keyof Settings)[],
+    write: () => Promise<Settings>,
+    what: string,
+  ): Promise<void> {
     if (keys.some((k) => this.saving.has(k))) return;
     const snap = () => JSON.stringify(keys.map((k) => this.settings[k]));
     for (const k of keys) this.saving.add(k);
@@ -235,7 +291,9 @@ class AppStore {
         try {
           s = await write();
         } catch (e) {
-          for (const k of keys) (this.settings as unknown as Record<string, unknown>)[k] = this.saved[k];
+          for (const k of keys)
+            (this.settings as unknown as Record<string, unknown>)[k] =
+              this.saved[k];
           this.flash(`Couldn’t save ${what}: ${errText(e)}`);
           return;
         }
@@ -253,20 +311,34 @@ class AppStore {
 
   /** Switch the terminal colour preset: applied at once (live), then saved. Default = `null`. */
   async setTerminalTheme(id: string): Promise<void> {
-    this.settings.terminalTheme = presetById(id).id === DEFAULT_THEME_ID ? null : id;
-    await this.persist(["terminalTheme"], () => api.setTerminalTheme(this.settings.terminalTheme), "the terminal colours");
+    this.settings.terminalTheme =
+      presetById(id).id === DEFAULT_THEME_ID ? null : id;
+    await this.persist(
+      ["terminalTheme"],
+      () => api.setTerminalTheme(this.settings.terminalTheme),
+      "the terminal colours",
+    );
   }
 
   /** Switch the terminal font and/or size (live), then save. Defaults are stored as `null`. */
-  async setTerminalFont(change: { font?: string; size?: number }): Promise<void> {
-    if (change.font !== undefined) this.settings.terminalFont = fontById(change.font).id === DEFAULT_FONT_ID ? null : change.font;
+  async setTerminalFont(change: {
+    font?: string;
+    size?: number;
+  }): Promise<void> {
+    if (change.font !== undefined)
+      this.settings.terminalFont =
+        fontById(change.font).id === DEFAULT_FONT_ID ? null : change.font;
     if (change.size !== undefined) {
       const n = fontSize(change.size);
       this.settings.terminalFontSize = n === FONT_SIZE_DEFAULT ? null : n;
     }
     await this.persist(
       ["terminalFont", "terminalFontSize"],
-      () => api.setTerminalFont(this.settings.terminalFont, this.settings.terminalFontSize),
+      () =>
+        api.setTerminalFont(
+          this.settings.terminalFont,
+          this.settings.terminalFontSize,
+        ),
       "the terminal font",
     );
   }
@@ -274,7 +346,10 @@ class AppStore {
   /** ⌘+ / ⌘− / ⌘0. */
   bumpFontSize(delta: 1 | -1 | 0): void {
     const now = this.termFontSize;
-    const next = delta === 0 ? FONT_SIZE_DEFAULT : Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, now + delta));
+    const next =
+      delta === 0
+        ? FONT_SIZE_DEFAULT
+        : Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, now + delta));
     if (next !== now) void this.setTerminalFont({ size: next });
   }
 
@@ -290,12 +365,16 @@ class AppStore {
   async setHidden(id: string, hidden: boolean): Promise<void> {
     if (this.isHidden(id) === hidden) return;
     const before = this.settings.hiddenHosts;
-    this.settings.hiddenHosts = hidden ? [...before, id] : before.filter((x) => x !== id);
+    this.settings.hiddenHosts = hidden
+      ? [...before, id]
+      : before.filter((x) => x !== id);
     try {
       this.adopt(await api.setHostHidden(id, hidden));
     } catch (e) {
       this.settings.hiddenHosts = before;
-      this.flash(`Couldn’t ${hidden ? "hide" : "unhide"} the host: ${errText(e)}`);
+      this.flash(
+        `Couldn’t ${hidden ? "hide" : "unhide"} the host: ${errText(e)}`,
+      );
     }
   }
 
@@ -314,7 +393,8 @@ class AppStore {
   async deleteHost(id: string): Promise<void> {
     try {
       await api.deleteConnection(id);
-      if (this.view.kind === "host" && this.view.hostId === id) this.view = { kind: "none" };
+      if (this.view.kind === "host" && this.view.hostId === id)
+        this.view = { kind: "none" };
       await this.refreshHosts();
     } catch (e) {
       this.flash(errText(e));
@@ -345,7 +425,11 @@ class AppStore {
 
   /** The entry for `session` on `target`, preferring a live one. */
   connFor(target: ConnTarget, session: string): Conn | undefined {
-    const matches = this.conns.filter((c) => sameTarget(c.target, target) && (c.sessionName === session || c.session === session));
+    const matches = this.conns.filter(
+      (c) =>
+        sameTarget(c.target, target) &&
+        (c.sessionName === session || c.session === session),
+    );
     return matches.find(isLive) ?? matches[0];
   }
 
@@ -420,8 +504,10 @@ class AppStore {
     if (id) {
       terminals.disposeConn(id);
       this.lastSize.delete(id);
-      for (const k of Object.keys(this.alt)) if (k.startsWith(id + "/")) delete this.alt[k];
-      for (const k of Object.keys(this.rawOverride)) if (k.startsWith(id + "/")) delete this.rawOverride[k];
+      for (const k of Object.keys(this.alt))
+        if (k.startsWith(id + "/")) delete this.alt[k];
+      for (const k of Object.keys(this.rawOverride))
+        if (k.startsWith(id + "/")) delete this.rawOverride[k];
       if (live) {
         try {
           await api.disconnect(id);
@@ -525,15 +611,19 @@ class AppStore {
     // which adds bracketed-paste markers only if the pane's program asked for them.
     const bracketed = !short;
     try {
-      const connId = c.id, paneId = p.id;
-      await this.queueJob(connId, () => api.sendInput(connId, paneId, text, bracketed, true));
+      const connId = c.id,
+        paneId = p.id;
+      await this.queueJob(connId, () =>
+        api.sendInput(connId, paneId, text, bracketed, true),
+      );
     } catch (e) {
       this.flash(errText(e));
       return false;
     }
     if (text.trim() && c.history[c.history.length - 1] !== text) {
       c.history.push(text);
-      if (c.history.length > HISTORY_MAX) c.history.splice(0, c.history.length - HISTORY_MAX);
+      if (c.history.length > HISTORY_MAX)
+        c.history.splice(0, c.history.length - HISTORY_MAX);
     }
     c.histIdx = null;
     terminals.get(c.id, p.id)?.term.scrollToBottom();
@@ -645,7 +735,11 @@ class AppStore {
   appCursor(): boolean {
     const c = this.shown;
     const p = c && activePane(c);
-    return !!(c?.id && p && terminals.get(c.id, p.id)?.term.modes.applicationCursorKeysMode);
+    return !!(
+      c?.id &&
+      p &&
+      terminals.get(c.id, p.id)?.term.modes.applicationCursorKeysMode
+    );
   }
 }
 

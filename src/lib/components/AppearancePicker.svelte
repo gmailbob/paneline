@@ -4,7 +4,12 @@
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { PRESETS, type TerminalPreset } from "$lib/themes";
-  import { FONTS, FONT_SIZE_MAX, FONT_SIZE_MIN, installedFonts } from "$lib/fonts";
+  import {
+    FONTS,
+    FONT_SIZE_MAX,
+    FONT_SIZE_MIN,
+    installedFonts,
+  } from "$lib/fonts";
 
   let open = $state(false);
   let trigger = $state<HTMLButtonElement | null>(null);
@@ -15,7 +20,9 @@
   const size = $derived(app.termFontSize);
   // Fonts installed on this Mac, plus the saved one even if it has since been removed.
   let available = $state<Set<string>>(new Set());
-  const fontChoices = $derived(FONTS.filter((f) => available.has(f.id) || f.id === font));
+  const fontChoices = $derived(
+    FONTS.filter((f) => available.has(f.id) || f.id === font),
+  );
   const groups = [
     { label: "Light", presets: PRESETS.filter((p) => !p.isDark) },
     { label: "Dark", presets: PRESETS.filter((p) => p.isDark) },
@@ -26,7 +33,9 @@
     if (!open) return;
     available = installedFonts();
     await tick();
-    pop?.querySelector<HTMLButtonElement>(".card[aria-checked='true']")?.focus();
+    pop
+      ?.querySelector<HTMLButtonElement>(".card[aria-checked='true']")
+      ?.focus();
   }
 
   function close(restoreFocus: boolean) {
@@ -83,7 +92,15 @@
     aria-expanded={open}
     onclick={toggle}
   >
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.25"
+      aria-hidden="true"
+    >
       <path
         d="M8 1.75a6.25 6.25 0 1 0 0 12.5c.9 0 1.35-.55 1.35-1.2 0-.35-.15-.65-.35-.9-.2-.25-.35-.55-.35-.9 0-.7.55-1.25 1.25-1.25h1.5a2.85 2.85 0 0 0 2.85-2.85C14.25 4.2 11.45 1.75 8 1.75z"
         stroke-linejoin="round"
@@ -95,7 +112,12 @@
   </button>
 
   {#if open}
-    <div class="pop" bind:this={pop} role="dialog" aria-label="Terminal appearance">
+    <div
+      class="pop"
+      bind:this={pop}
+      role="dialog"
+      aria-label="Terminal appearance"
+    >
       <header>
         <span class="title">Terminal appearance</span>
         <span class="sub">Applies to all terminals</span>
@@ -115,14 +137,20 @@
                 title={p.name}
                 onclick={() => pick(p)}
               >
-                <span class="preview mono" style:background={t.background} style:color={t.foreground}>
-                  <span class="line"
-                    ><span style:color={t.blue}>~/src</span> <span style:color={t.green}>❯</span> ls<span
-                      class="cursor"
-                      style:background={t.cursor}
-                    ></span></span
-                  >
-                  <span class="line"><span style:color={t.yellow}>4f2a9c1</span> <span style:color={t.red}>fix</span> ui</span>
+                <span
+                  class="preview mono"
+                  style:background={t.background}
+                  style:color={t.foreground}
+                >
+                  <span class="line">
+                    <span style:color={t.blue}>~/src</span>
+                    <span style:color={t.green}>❯</span>
+                    ls<span class="cursor" style:background={t.cursor}></span>
+                  </span>
+                  <span class="line">
+                    <span style:color={t.yellow}>4f2a9c1</span>
+                    <span style:color={t.red}>fix</span> ui
+                  </span>
                   <span class="chips" aria-hidden="true">
                     {#each [t.red, t.green, t.yellow, t.blue, t.magenta, t.cyan] as c, i (i)}
                       <span class="chip" style:background={c}></span>
@@ -132,8 +160,21 @@
                 <span class="label">
                   <span class="name">{p.name}</span>
                   {#if p.id === current}
-                    <svg class="check" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                      <path d="M2.5 6.2l2.4 2.3 4.6-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                    <svg
+                      class="check"
+                      width="12"
+                      height="12"
+                      viewBox="0 0 12 12"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M2.5 6.2l2.4 2.3 4.6-5"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
                     </svg>
                   {/if}
                 </span>
@@ -145,22 +186,48 @@
       <div class="fontrow">
         <label class="field">
           <span class="flabel">Font</span>
-          <select value={font} onchange={(e) => void app.setTerminalFont({ font: e.currentTarget.value })}>
+          <select
+            value={font}
+            onchange={(e) =>
+              void app.setTerminalFont({ font: e.currentTarget.value })}
+          >
             {#each fontChoices as f (f.id)}
-              <option value={f.id} style:font-family={f.css}>{f.name}{available.has(f.id) ? "" : " (not installed)"}</option>
+              <option value={f.id} style:font-family={f.css}>
+                {f.name}{available.has(f.id) ? "" : " (not installed)"}
+              </option>
             {/each}
           </select>
         </label>
         <div class="field">
           <span class="flabel" id="fsize-label">Size</span>
           <div class="stepper" role="group" aria-labelledby="fsize-label">
-            <button type="button" class="btn step" aria-label="Smaller" title="Smaller (⌘−)" disabled={size <= FONT_SIZE_MIN} onclick={() => app.bumpFontSize(-1)}>−</button>
+            <button
+              type="button"
+              class="btn step"
+              aria-label="Smaller"
+              title="Smaller (⌘−)"
+              disabled={size <= FONT_SIZE_MIN}
+              onclick={() => app.bumpFontSize(-1)}
+            >
+              −
+            </button>
             <span class="num" aria-live="polite">{size}</span>
-            <button type="button" class="btn step" aria-label="Larger" title="Larger (⌘+)" disabled={size >= FONT_SIZE_MAX} onclick={() => app.bumpFontSize(1)}>+</button>
+            <button
+              type="button"
+              class="btn step"
+              aria-label="Larger"
+              title="Larger (⌘+)"
+              disabled={size >= FONT_SIZE_MAX}
+              onclick={() => app.bumpFontSize(1)}
+            >
+              +
+            </button>
           </div>
         </div>
       </div>
-      <p class="hint">Only fonts installed on this Mac are listed. ⌘0 resets the size.</p>
+      <p class="hint">
+        Only fonts installed on this Mac are listed. ⌘0 resets the size.
+      </p>
     </div>
   {/if}
 </div>

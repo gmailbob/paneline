@@ -3,15 +3,40 @@
 
   let { disabled = false }: { disabled?: boolean } = $props();
 
-  type Key = { label: string; title: string; bytes: () => string; sym?: boolean };
+  type Key = {
+    label: string;
+    title: string;
+    bytes: () => string;
+    sym?: boolean;
+  };
   const keys: Key[] = [
     { label: "Esc", title: "Escape", bytes: () => "\x1b" },
     { label: "⌃C", title: "Ctrl-C (interrupt)", bytes: () => "\x03" },
     { label: "Tab", title: "Tab", bytes: () => "\t" },
-    { label: "↑", title: "Up arrow", bytes: () => (app.appCursor() ? "\x1bOA" : "\x1b[A"), sym: true },
-    { label: "↓", title: "Down arrow", bytes: () => (app.appCursor() ? "\x1bOB" : "\x1b[B"), sym: true },
-    { label: "←", title: "Left arrow", bytes: () => (app.appCursor() ? "\x1bOD" : "\x1b[D"), sym: true },
-    { label: "→", title: "Right arrow", bytes: () => (app.appCursor() ? "\x1bOC" : "\x1b[C"), sym: true },
+    {
+      label: "↑",
+      title: "Up arrow",
+      bytes: () => (app.appCursor() ? "\x1bOA" : "\x1b[A"),
+      sym: true,
+    },
+    {
+      label: "↓",
+      title: "Down arrow",
+      bytes: () => (app.appCursor() ? "\x1bOB" : "\x1b[B"),
+      sym: true,
+    },
+    {
+      label: "←",
+      title: "Left arrow",
+      bytes: () => (app.appCursor() ? "\x1bOD" : "\x1b[D"),
+      sym: true,
+    },
+    {
+      label: "→",
+      title: "Right arrow",
+      bytes: () => (app.appCursor() ? "\x1bOC" : "\x1b[C"),
+      sym: true,
+    },
     { label: "⌫", title: "Delete (Backspace)", bytes: () => "\x7f", sym: true },
     { label: "⌦", title: "Forward delete", bytes: () => "\x1b[3~", sym: true },
     { label: "1", title: "1", bytes: () => "1" },
@@ -30,8 +55,10 @@
       title={k.title}
       {disabled}
       onmousedown={(e) => e.preventDefault()}
-      onclick={() => app.sendRaw(k.bytes())}>{k.label}</button
+      onclick={() => app.sendRaw(k.bytes())}
     >
+      {k.label}
+    </button>
   {/each}
 </div>
 

@@ -30,6 +30,7 @@ src/
 ```
 
 Rules for everyone:
+
 - Do not change `types.rs`, `api.ts`, `commands.rs`, `lib.rs`, `state.rs`, `error.rs` or the
   public signatures in `ssh/mod.rs` / `tmux/mod.rs`. If the contract is wrong, say so in your
   final report instead of changing it.
@@ -48,10 +49,11 @@ Commands (`commands.rs`, invoked from `api.ts`): `list_hosts`, `resolve_host`,
 `disconnect`, `send_input`, `send_raw`, `resize`, `tmux_action`, `request_restore`.
 
 Events (backend → UI), payloads in `types.rs`:
-- `pl://state`   `{connId, status, message}` — connecting / connected / reconnecting / disconnected / error
-- `pl://layout`  `{connId, sessionName, windows[{id,index,name,active,panes[...]}]}` — full snapshot, sent on every change
+
+- `pl://state` `{connId, status, message}` — connecting / connected / reconnecting / disconnected / error
+- `pl://layout` `{connId, sessionName, windows[{id,index,name,active,panes[...]}]}` — full snapshot, sent on every change
 - `pl://restore` `{connId, paneId, dataB64, cursorX, cursorY, alternate}` — full redraw of a pane
-- `pl://output`  `{connId, paneId, dataB64}` — raw pane output bytes
+- `pl://output` `{connId, paneId, dataB64}` — raw pane output bytes
 
 ### ssh
 
@@ -67,8 +69,8 @@ Events (backend → UI), payloads in `types.rs`:
   flags `-p -i -l -J -o` (also attached forms like `-p2222`, `-oKey=Value`), `user@host`,
   `host`, ignore `-t/-T/-A/-v/-4/-6/-C`. Reject anything else, a remote command, and `-o` keys not on the allowlist
   (`Port, User, IdentityFile, IdentitiesOnly, ProxyJump, ServerAliveInterval,
-  ServerAliveCountMax, ConnectTimeout, StrictHostKeyChecking, UserKnownHostsFile,
-  HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
+ServerAliveCountMax, ConnectTimeout, StrictHostKeyChecking, UserKnownHostsFile,
+HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
   `LocalCommand`, `PermitLocalCommand`, `KnownHostsCommand`, `Match`.
   If the result has only a host (no other flags) and that host is a ~/.ssh/config alias,
   return `Alias`, else `Manual`.

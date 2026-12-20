@@ -78,7 +78,11 @@ class TerminalRegistry {
   }
 
   /** Get or create the terminal for a pane and open it inside `container` (visible). */
-  attach(connId: string, paneId: string, container: HTMLElement): { entry: TermEntry; fresh: boolean; needsRestore: boolean } {
+  attach(
+    connId: string,
+    paneId: string,
+    container: HTMLElement,
+  ): { entry: TermEntry; fresh: boolean; needsRestore: boolean } {
     const key = keyOf(connId, paneId);
     let entry = this.entries.get(key);
     let fresh = false;
@@ -142,26 +146,34 @@ class TerminalRegistry {
       entry.term.write(post, () => this.syncAlt(entry));
       return;
     }
-    this.pending.set(key, { chunks: pre ? [pre, data, post] : [data, post], size: data.length, restored: true });
+    this.pending.set(key, {
+      chunks: pre ? [pre, data, post] : [data, post],
+      size: data.length,
+      restored: true,
+    });
   }
 
   /** Dispose terminals and buffers of panes that are no longer in the layout. */
   prune(connId: string, livePaneIds: Set<string>): void {
     for (const [key, entry] of this.entries) {
-      if (entry.connId === connId && !livePaneIds.has(entry.paneId)) this.disposeKey(key);
+      if (entry.connId === connId && !livePaneIds.has(entry.paneId))
+        this.disposeKey(key);
     }
     const prefix = connId + "\u0000";
     for (const key of this.pending.keys()) {
-      if (key.startsWith(prefix) && !livePaneIds.has(key.slice(prefix.length))) this.pending.delete(key);
+      if (key.startsWith(prefix) && !livePaneIds.has(key.slice(prefix.length)))
+        this.pending.delete(key);
     }
   }
 
   /** Dispose everything belonging to a connection and ignore its later events. */
   disposeConn(connId: string): void {
     this.closed.add(connId);
-    for (const [key, entry] of this.entries) if (entry.connId === connId) this.disposeKey(key);
+    for (const [key, entry] of this.entries)
+      if (entry.connId === connId) this.disposeKey(key);
     const prefix = connId + "\u0000";
-    for (const key of this.pending.keys()) if (key.startsWith(prefix)) this.pending.delete(key);
+    for (const key of this.pending.keys())
+      if (key.startsWith(prefix)) this.pending.delete(key);
   }
 
   private disposeKey(key: string) {
@@ -197,7 +209,15 @@ class TerminalRegistry {
     term.loadAddon(fit);
     const el = document.createElement("div");
     el.className = "term-host";
-    const entry: TermEntry = { key: keyOf(connId, paneId), connId, paneId, term, fit, el, alternate: false };
+    const entry: TermEntry = {
+      key: keyOf(connId, paneId),
+      connId,
+      paneId,
+      term,
+      fit,
+      el,
+      alternate: false,
+    };
 
     // xterm draws no cursor until the terminal has been focused or switched screens once. In
     // composer mode it is rarely focused, so mark the cursor initialised with a no-op "use the
@@ -212,26 +232,35 @@ class TerminalRegistry {
     term.parser.registerCsiHandler({ final: "c" }, swallow); // DA1
     term.parser.registerCsiHandler({ prefix: ">", final: "c" }, swallow); // DA2
     term.parser.registerCsiHandler({ prefix: "=", final: "c" }, swallow); // DA3
-    term.parser.registerCsiHandler({ final: "n" }, (p) => p[0] === 5 || p[0] === 6); // DSR / CPR
+    term.parser.registerCsiHandler(
+      { final: "n" },
+      (p) => p[0] === 5 || p[0] === 6,
+    ); // DSR / CPR
     term.parser.registerCsiHandler({ prefix: "?", final: "n" }, swallow);
     term.parser.registerCsiHandler({ intermediates: "$", final: "p" }, swallow); // DECRQM
-    term.parser.registerCsiHandler({ prefix: "?", intermediates: "$", final: "p" }, swallow);
+    term.parser.registerCsiHandler(
+      { prefix: "?", intermediates: "$", final: "p" },
+      swallow,
+    );
     term.parser.registerCsiHandler({ prefix: ">", final: "q" }, swallow); // XTVERSION
     term.parser.registerDcsHandler({ intermediates: "$", final: "q" }, swallow); // DECRQSS
-    for (const osc of [4, 10, 11, 12]) term.parser.registerOscHandler(osc, (data) => data.includes("?"));
+    for (const osc of [4, 10, 11, 12])
+      term.parser.registerOscHandler(osc, (data) => data.includes("?"));
 
     term.buffer.onBufferChange(() => this.syncAlt(entry));
     term.onWriteParsed(() => this.syncAlt(entry));
 
     term.onData((data) => {
-      if (this.hooks?.isRaw(connId, paneId)) this.hooks.onData(connId, paneId, data);
+      if (this.hooks?.isRaw(connId, paneId))
+        this.hooks.onData(connId, paneId, data);
     });
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== "keydown" || !this.hooks) return true;
       if (this.hooks.isRaw(connId, paneId)) return true;
       // Composer mode: keep copy / select-all on the terminal, send everything else to the
       // composer. Focus moves during keydown, so the character (or a paste) lands there.
-      if (["Meta", "Shift", "Control", "Alt", "CapsLock"].includes(ev.key)) return false;
+      if (["Meta", "Shift", "Control", "Alt", "CapsLock"].includes(ev.key))
+        return false;
       if (ev.metaKey && (ev.key === "c" || ev.key === "a")) return true;
       this.hooks.redirectToComposer();
       return false;

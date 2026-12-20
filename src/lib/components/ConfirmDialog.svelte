@@ -53,8 +53,22 @@
     <h2 id="confirm-title">{title}</h2>
     <p>{message}</p>
     <div class="row">
-      <button type="button" class="btn" bind:this={cancelBtn} onclick={() => (open = false)}>Cancel</button>
-      <button type="button" class="btn primary" class:danger={destructive} onclick={confirm}>{confirmLabel}</button>
+      <button
+        type="button"
+        class="btn"
+        bind:this={cancelBtn}
+        onclick={() => (open = false)}
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        class="btn primary"
+        class:danger={destructive}
+        onclick={confirm}
+      >
+        {confirmLabel}
+      </button>
     </div>
   </div>
 </dialog>

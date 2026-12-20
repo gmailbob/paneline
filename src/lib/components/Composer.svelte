@@ -16,7 +16,8 @@
     const cs = getComputedStyle(ta);
     const line = parseFloat(cs.lineHeight) || 20;
     const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const border =
+      parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
     if (ta.value === "") {
       // Empty: one line, even when the placeholder wraps in a narrow window.
       ta.style.height = `${line + pad + border}px`;
@@ -71,7 +72,13 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (!ta || e.isComposing) return;
-    if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey
+    ) {
       e.preventDefault();
       void submit();
       return;
@@ -82,7 +89,9 @@
     const step =
       e.key === "ArrowUp" && !value.slice(0, s).includes("\n")
         ? app.historyBack(conn, value)
-        : e.key === "ArrowDown" && !value.slice(s).includes("\n") && app.historyForward(conn);
+        : e.key === "ArrowDown" &&
+          !value.slice(s).includes("\n") &&
+          app.historyForward(conn);
     if (step) {
       e.preventDefault();
       void caretToEnd();
@@ -119,8 +128,10 @@
         class="btn back"
         disabled={!connected}
         onmousedown={(e) => e.preventDefault()}
-        onclick={() => app.toggleRaw()}>Use input line</button
+        onclick={() => app.toggleRaw()}
       >
+        Use input line
+      </button>
     </div>
   {:else}
     <div class="input-row">
@@ -133,16 +144,17 @@
         spellcheck="false"
         autocomplete="off"
         autocapitalize="off"
-        {onkeydown}
-      ></textarea>
+        {onkeydown}></textarea>
       <button
         type="button"
         class="btn primary send"
         title="Send (Enter)"
         disabled={!connected}
         onmousedown={(e) => e.preventDefault()}
-        onclick={submit}>Send</button
+        onclick={submit}
       >
+        Send
+      </button>
     </div>
   {/if}
 </div>

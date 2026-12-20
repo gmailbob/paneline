@@ -29,7 +29,12 @@ pub fn list_hosts(config_path: &Path) -> AppResult<Vec<HostEntry>> {
 /// The top-level file must be readable; unreadable/missing includes are skipped (as OpenSSH does).
 pub fn host_names(config_path: &Path, include_base: &Path) -> AppResult<Vec<String>> {
     let text = std::fs::read_to_string(config_path)?;
-    let mut st = Walk { base: include_base.to_path_buf(), visited: HashSet::new(), seen: HashSet::new(), out: vec![] };
+    let mut st = Walk {
+        base: include_base.to_path_buf(),
+        visited: HashSet::new(),
+        seen: HashSet::new(),
+        out: vec![],
+    };
     st.visited.insert(canon(config_path));
     st.walk_text(&text, 0);
     Ok(st.out)
@@ -54,10 +59,15 @@ impl Walk {
 
     fn walk_text(&mut self, text: &str, depth: usize) {
         for line in text.lines() {
-            let Some((kw, args)) = split_line(line) else { continue };
+            let Some((kw, args)) = split_line(line) else {
+                continue;
+            };
             if kw.eq_ignore_ascii_case("host") {
                 for name in args {
-                    let skip = name.is_empty() || name.contains('*') || name.contains('?') || name.starts_with('!');
+                    let skip = name.is_empty()
+                        || name.contains('*')
+                        || name.contains('?')
+                        || name.starts_with('!');
                     if !skip && self.seen.insert(name.clone()) {
                         self.out.push(name);
                     }
@@ -83,7 +93,11 @@ fn resolve_include(pat: &str, base: &Path) -> PathBuf {
         return h.join(rest);
     }
     let p = Path::new(pat);
-    if p.is_absolute() { p.to_path_buf() } else { base.join(p) }
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        base.join(p)
+    }
 }
 
 /// Split one config line into (keyword, args). Handles comments, `Keyword=value`,
@@ -93,7 +107,9 @@ fn split_line(line: &str) -> Option<(String, Vec<String>)> {
     if line.is_empty() || line.starts_with('#') {
         return None;
     }
-    let end = line.find(|c: char| c.is_whitespace() || c == '=').unwrap_or(line.len());
+    let end = line
+        .find(|c: char| c.is_whitespace() || c == '=')
+        .unwrap_or(line.len());
     let kw = line[..end].to_string();
     let mut rest = line[end..].trim_start();
     if let Some(r) = rest.strip_prefix('=') {
@@ -145,8 +161,14 @@ fn glob(pattern: &Path) -> Vec<PathBuf> {
                 next.push(base.join(comp.as_os_str()));
                 continue;
             }
-            let dir = if base.as_os_str().is_empty() { Path::new(".") } else { base.as_path() };
-            let Ok(rd) = std::fs::read_dir(dir) else { continue };
+            let dir = if base.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                base.as_path()
+            };
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                continue;
+            };
             let mut names: Vec<String> = rd
                 .filter_map(|e| e.ok())
                 .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -228,13 +250,20 @@ mod tests {
         )
         .unwrap();
         fs::write(d.join("conf.d/10-a.conf"), "Host zeta\nInclude config\n").unwrap(); // cycle back
-        fs::write(d.join("conf.d/20-b.conf"), "Host eta\nInclude conf.d/*.conf\n").unwrap();
+        fs::write(
+            d.join("conf.d/20-b.conf"),
+            "Host eta\nInclude conf.d/*.conf\n",
+        )
+        .unwrap();
         fs::write(d.join("conf.d/.hidden.conf"), "Host hidden\n").unwrap();
         fs::write(d.join("conf.d/skip.txt"), "Host notincluded\n").unwrap();
         fs::write(d.join("extra file"), "Host theta\n").unwrap();
 
         let names = host_names(&d.join("config"), &d).unwrap();
-        assert_eq!(names, ["alpha", "beta", "delta", "zeta", "eta", "theta", "epsilon"]);
+        assert_eq!(
+            names,
+            ["alpha", "beta", "delta", "zeta", "eta", "theta", "epsilon"]
+        );
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -245,14 +274,25 @@ mod tests {
         fs::write(&other, "Host one\n").unwrap();
         fs::write(
             d.join("config"),
-            format!("Include {}\nInclude /nonexistent/paneline/*\nHost two\n", other.display()),
+            format!(
+                "Include {}\nInclude /nonexistent/paneline/*\nHost two\n",
+                other.display()
+            ),
         )
         .unwrap();
-        assert_eq!(host_names(&d.join("config"), Path::new("/nonexistent")).unwrap(), ["one", "two"]);
+        assert_eq!(
+            host_names(&d.join("config"), Path::new("/nonexistent")).unwrap(),
+            ["one", "two"]
+        );
         let entries = list_hosts(&d.join("config")).unwrap();
         assert_eq!(entries[1].id, "cfg:two");
         assert_eq!(entries[1].name, "two");
-        assert_eq!(entries[1].target, ConnTarget::Alias { alias: "two".into() });
+        assert_eq!(
+            entries[1].target,
+            ConnTarget::Alias {
+                alias: "two".into()
+            }
+        );
         assert_eq!(entries[1].source, HostSource::SshConfig);
         fs::remove_dir_all(&d).unwrap();
     }

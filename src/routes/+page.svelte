@@ -24,7 +24,13 @@
     if (e.isComposing || e.keyCode === 229) return;
     if (dialogOpen || document.querySelector("dialog[open]")) return;
     // Ctrl+` toggles raw mode (also while the terminal has focus).
-    if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "`" || e.code === "Backquote")) {
+    if (
+      e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      (e.key === "`" || e.code === "Backquote")
+    ) {
       if (!shown) return;
       e.preventDefault();
       e.stopPropagation();
@@ -33,10 +39,17 @@
     }
     // ⌘+ / ⌘= / ⌘− / ⌘0: terminal font size (⌘+ is ⌘⇧= on most layouts, so before the
     // no-Shift rule below).
-    if (e.metaKey && !e.ctrlKey && !e.altKey && ["+", "=", "-", "_", "0"].includes(e.key)) {
+    if (
+      e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      ["+", "=", "-", "_", "0"].includes(e.key)
+    ) {
       e.preventDefault();
       e.stopPropagation();
-      app.bumpFontSize(e.key === "0" ? 0 : e.key === "-" || e.key === "_" ? -1 : 1);
+      app.bumpFontSize(
+        e.key === "0" ? 0 : e.key === "-" || e.key === "_" ? -1 : 1,
+      );
       return;
     }
     if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
@@ -76,7 +89,9 @@
       <div class="banner err" role="alert">
         <span class="icon" aria-hidden="true">!</span>
         <span class="msg"><ErrorView inline text={app.notice} /></span>
-        <button type="button" class="link" onclick={() => (app.notice = null)}>Dismiss</button>
+        <button type="button" class="link" onclick={() => (app.notice = null)}>
+          Dismiss
+        </button>
       </div>
     {/if}
   {/snippet}
@@ -93,19 +108,41 @@
             <span class="spin" aria-hidden="true"></span>
             <div class="text">
               <span class="title">Reconnecting to {shown.label}…</span>
-              {#if shown.message}<span class="msg"><ErrorView inline text={shown.message} /></span>{/if}
+              {#if shown.message}<span class="msg">
+                  <ErrorView inline text={shown.message} />
+                </span>{/if}
             </div>
-            <button type="button" class="link" onclick={() => app.close(shown.uid)}>Disconnect</button>
+            <button
+              type="button"
+              class="link"
+              onclick={() => app.close(shown.uid)}
+            >
+              Disconnect
+            </button>
           </div>
         {:else if shown.status === "disconnected"}
           <div class="banner" role="status">
             <span class="icon" aria-hidden="true">–</span>
             <div class="text">
               <span class="title">Disconnected from {shown.label}</span>
-              {#if shown.message}<span class="msg"><ErrorView inline text={shown.message} /></span>{/if}
+              {#if shown.message}<span class="msg">
+                  <ErrorView inline text={shown.message} />
+                </span>{/if}
             </div>
-            <button type="button" class="link" onclick={() => app.reconnect(shown.uid)}>Reconnect</button>
-            <button type="button" class="link" onclick={() => app.close(shown.uid)}>Close</button>
+            <button
+              type="button"
+              class="link"
+              onclick={() => app.reconnect(shown.uid)}
+            >
+              Reconnect
+            </button>
+            <button
+              type="button"
+              class="link"
+              onclick={() => app.close(shown.uid)}
+            >
+              Close
+            </button>
           </div>
         {/if}
         <TerminalView conn={shown} />
@@ -118,13 +155,17 @@
       {@render notice()}
       <div class="empty">
         <div class="empty-mark" aria-hidden="true">&gt;_</div>
-        <h1>{app.hosts.length ? "Pick a host to connect" : "Add your first host"}</h1>
+        <h1>
+          {app.hosts.length ? "Pick a host to connect" : "Add your first host"}
+        </h1>
         <p>
           {app.hosts.length
             ? "Choose a host from the sidebar, or add one with “New connection”."
             : "Hosts from ~/.ssh/config appear in the sidebar. You can also add one by hand or paste an ssh command."}
         </p>
-        <button type="button" class="btn" onclick={() => (dialogOpen = true)}>New connection… <kbd>⌘N</kbd></button>
+        <button type="button" class="btn" onclick={() => (dialogOpen = true)}>
+          New connection… <kbd>⌘N</kbd>
+        </button>
       </div>
     {/if}
   </main>

@@ -16,16 +16,41 @@ export type ConnTarget =
     };
 
 export type HostSource = "sshConfig" | "saved";
-export interface HostEntry { id: string; name: string; source: HostSource; target: ConnTarget }
-export interface HostDetails { hostname: string; user: string; port: number; identityFiles: string[]; proxyJump: string | null }
-export interface SavedConnection { id: string; name: string; target: ConnTarget }
+export interface HostEntry {
+  id: string;
+  name: string;
+  source: HostSource;
+  target: ConnTarget;
+}
+export interface HostDetails {
+  hostname: string;
+  user: string;
+  port: number;
+  identityFiles: string[];
+  proxyJump: string | null;
+}
+export interface SavedConnection {
+  id: string;
+  name: string;
+  target: ConnTarget;
+}
 export interface TestResult {
-  ok: boolean; latencyMs: number | null; os: string | null;
-  tmuxVersion: string | null; claudeVersion: string | null; error: string | null;
+  ok: boolean;
+  latencyMs: number | null;
+  os: string | null;
+  tmuxVersion: string | null;
+  claudeVersion: string | null;
+  error: string | null;
 }
 
 /** One tmux session on a host. `created`/`activity` are Unix seconds; `attached` counts clients (incl. Paneline). */
-export interface SessionInfo { name: string; windows: number; attached: number; created: number; activity: number }
+export interface SessionInfo {
+  name: string;
+  windows: number;
+  attached: number;
+  created: number;
+  activity: number;
+}
 /** Per-Mac settings (<app config dir>/settings.json). Host ids are HostEntry.id. */
 export interface Settings {
   hiddenHosts: string[];
@@ -36,9 +61,24 @@ export interface Settings {
   /** Terminal font size in points (10–20); null = default. */
   terminalFontSize: number | null;
 }
-export interface PaneInfo { id: string; index: number; active: boolean; width: number; height: number; title: string; currentCommand: string }
-export interface WindowInfo { id: string; index: number; name: string; active: boolean; panes: PaneInfo[] }
-export type ConnStatus = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
+export interface PaneInfo {
+  id: string;
+  index: number;
+  active: boolean;
+  width: number;
+  height: number;
+  title: string;
+  currentCommand: string;
+}
+export interface WindowInfo {
+  id: string;
+  index: number;
+  name: string;
+  active: boolean;
+  panes: PaneInfo[];
+}
+export type ConnStatus =
+  "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
 
 export type TmuxAction =
   | { type: "newWindow" }
@@ -47,44 +87,87 @@ export type TmuxAction =
   | { type: "killWindow"; windowId: string }
   | { type: "renameWindow"; windowId: string; name: string };
 
-export interface OutputEvent { connId: string; paneId: string; dataB64: string }
-export interface StateEvent { connId: string; status: ConnStatus; message: string | null }
-export interface LayoutEvent { connId: string; sessionName: string; windows: WindowInfo[] }
-export interface RestoreEvent { connId: string; paneId: string; dataB64: string; cursorX: number; cursorY: number; alternate: boolean }
+export interface OutputEvent {
+  connId: string;
+  paneId: string;
+  dataB64: string;
+}
+export interface StateEvent {
+  connId: string;
+  status: ConnStatus;
+  message: string | null;
+}
+export interface LayoutEvent {
+  connId: string;
+  sessionName: string;
+  windows: WindowInfo[];
+}
+export interface RestoreEvent {
+  connId: string;
+  paneId: string;
+  dataB64: string;
+  cursorX: number;
+  cursorY: number;
+  alternate: boolean;
+}
 
 export const api = {
   listHosts: () => invoke<HostEntry[]>("list_hosts"),
-  resolveHost: (target: ConnTarget) => invoke<HostDetails>("resolve_host", { target }),
-  parseSshCommand: (cmdline: string) => invoke<ConnTarget>("parse_ssh_command", { cmdline }),
-  saveConnection: (conn: SavedConnection) => invoke<SavedConnection>("save_connection", { conn }),
+  resolveHost: (target: ConnTarget) =>
+    invoke<HostDetails>("resolve_host", { target }),
+  parseSshCommand: (cmdline: string) =>
+    invoke<ConnTarget>("parse_ssh_command", { cmdline }),
+  saveConnection: (conn: SavedConnection) =>
+    invoke<SavedConnection>("save_connection", { conn }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
-  testConnection: (target: ConnTarget) => invoke<TestResult>("test_connection", { target }),
+  testConnection: (target: ConnTarget) =>
+    invoke<TestResult>("test_connection", { target }),
   /** tmux sessions on the host (empty if no tmux server runs there). One ssh round trip. */
-  listSessions: (target: ConnTarget) => invoke<SessionInfo[]>("list_sessions", { target }),
+  listSessions: (target: ConnTarget) =>
+    invoke<SessionInfo[]>("list_sessions", { target }),
   /** End a tmux session on the host (`kill-session`). Its programs are terminated. */
-  killSession: (target: ConnTarget, name: string) => invoke<void>("kill_session", { target, name }),
+  killSession: (target: ConnTarget, name: string) =>
+    invoke<void>("kill_session", { target, name }),
   getSettings: () => invoke<Settings>("get_settings"),
-  setHostHidden: (id: string, hidden: boolean) => invoke<Settings>("set_host_hidden", { id, hidden }),
-  markHostWorking: (id: string) => invoke<Settings>("mark_host_working", { id }),
+  setHostHidden: (id: string, hidden: boolean) =>
+    invoke<Settings>("set_host_hidden", { id, hidden }),
+  markHostWorking: (id: string) =>
+    invoke<Settings>("mark_host_working", { id }),
   /** Terminal colour preset id (lowercase slug, see themes.ts); null = default light theme. */
-  setTerminalTheme: (id: string | null) => invoke<Settings>("set_terminal_theme", { id }),
+  setTerminalTheme: (id: string | null) =>
+    invoke<Settings>("set_terminal_theme", { id }),
   /** Terminal font id (slug, see fonts.ts) and size (10–20); null = default for either. */
-  setTerminalFont: (font: string | null, size: number | null) => invoke<Settings>("set_terminal_font", { font, size }),
-  connect: (target: ConnTarget, session?: string) => invoke<string>("connect", { target, session: session ?? null }),
+  setTerminalFont: (font: string | null, size: number | null) =>
+    invoke<Settings>("set_terminal_font", { font, size }),
+  connect: (target: ConnTarget, session?: string) =>
+    invoke<string>("connect", { target, session: session ?? null }),
   disconnect: (connId: string) => invoke<void>("disconnect", { connId }),
-  sendInput: (connId: string, paneId: string, text: string, bracketed: boolean, submit: boolean) =>
-    invoke<void>("send_input", { connId, paneId, text, bracketed, submit }),
-  sendRaw: (connId: string, paneId: string, data: string) => invoke<void>("send_raw", { connId, paneId, data }),
-  resize: (connId: string, cols: number, rows: number) => invoke<void>("resize", { connId, cols, rows }),
-  tmuxAction: (connId: string, action: TmuxAction) => invoke<void>("tmux_action", { connId, action }),
-  requestRestore: (connId: string, paneId: string) => invoke<void>("request_restore", { connId, paneId }),
+  sendInput: (
+    connId: string,
+    paneId: string,
+    text: string,
+    bracketed: boolean,
+    submit: boolean,
+  ) => invoke<void>("send_input", { connId, paneId, text, bracketed, submit }),
+  sendRaw: (connId: string, paneId: string, data: string) =>
+    invoke<void>("send_raw", { connId, paneId, data }),
+  resize: (connId: string, cols: number, rows: number) =>
+    invoke<void>("resize", { connId, cols, rows }),
+  tmuxAction: (connId: string, action: TmuxAction) =>
+    invoke<void>("tmux_action", { connId, action }),
+  requestRestore: (connId: string, paneId: string) =>
+    invoke<void>("request_restore", { connId, paneId }),
 };
 
 export const events = {
-  onOutput: (cb: (e: OutputEvent) => void): Promise<UnlistenFn> => listen<OutputEvent>("pl://output", (e) => cb(e.payload)),
-  onState: (cb: (e: StateEvent) => void): Promise<UnlistenFn> => listen<StateEvent>("pl://state", (e) => cb(e.payload)),
-  onLayout: (cb: (e: LayoutEvent) => void): Promise<UnlistenFn> => listen<LayoutEvent>("pl://layout", (e) => cb(e.payload)),
-  onRestore: (cb: (e: RestoreEvent) => void): Promise<UnlistenFn> => listen<RestoreEvent>("pl://restore", (e) => cb(e.payload)),
+  onOutput: (cb: (e: OutputEvent) => void): Promise<UnlistenFn> =>
+    listen<OutputEvent>("pl://output", (e) => cb(e.payload)),
+  onState: (cb: (e: StateEvent) => void): Promise<UnlistenFn> =>
+    listen<StateEvent>("pl://state", (e) => cb(e.payload)),
+  onLayout: (cb: (e: LayoutEvent) => void): Promise<UnlistenFn> =>
+    listen<LayoutEvent>("pl://layout", (e) => cb(e.payload)),
+  onRestore: (cb: (e: RestoreEvent) => void): Promise<UnlistenFn> =>
+    listen<RestoreEvent>("pl://restore", (e) => cb(e.payload)),
 };
 
 /** base64 -> bytes (for xterm.write). */

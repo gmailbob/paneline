@@ -126,13 +126,22 @@ pub enum ConnStatus {
 pub enum TmuxAction {
     NewWindow,
     #[serde(rename_all = "camelCase")]
-    SelectWindow { window_id: String },
+    SelectWindow {
+        window_id: String,
+    },
     #[serde(rename_all = "camelCase")]
-    SelectPane { pane_id: String },
+    SelectPane {
+        pane_id: String,
+    },
     #[serde(rename_all = "camelCase")]
-    KillWindow { window_id: String },
+    KillWindow {
+        window_id: String,
+    },
     #[serde(rename_all = "camelCase")]
-    RenameWindow { window_id: String, name: String },
+    RenameWindow {
+        window_id: String,
+        name: String,
+    },
 }
 
 // ---------- events (backend -> UI) ----------

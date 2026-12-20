@@ -30,8 +30,13 @@
   let saveError = $state<string | null>(null);
 
   const portNum = $derived(port.trim() === "" ? null : Number(port.trim()));
-  const portValid = $derived(portNum === null || (Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535));
-  const valid = $derived(host.trim() !== "" && !/\s/.test(host.trim()) && portValid);
+  const portValid = $derived(
+    portNum === null ||
+      (Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535),
+  );
+  const valid = $derived(
+    host.trim() !== "" && !/\s/.test(host.trim()) && portValid,
+  );
 
   $effect(() => {
     if (!dialog) return;
@@ -66,8 +71,20 @@
 
   function target(): ConnTarget {
     const h = host.trim();
-    const isAlias = app.hosts.some((x) => x.source === "sshConfig" && x.target.kind === "alias" && x.target.alias === h);
-    if (isAlias && !opt(user) && portNum === null && !opt(identityFile) && !opt(proxyJump) && options.length === 0)
+    const isAlias = app.hosts.some(
+      (x) =>
+        x.source === "sshConfig" &&
+        x.target.kind === "alias" &&
+        x.target.alias === h,
+    );
+    if (
+      isAlias &&
+      !opt(user) &&
+      portNum === null &&
+      !opt(identityFile) &&
+      !opt(proxyJump) &&
+      options.length === 0
+    )
       return { kind: "alias", alias: h };
     return {
       kind: "manual",
@@ -115,7 +132,14 @@
     try {
       test = await api.testConnection(target());
     } catch (e) {
-      test = { ok: false, latencyMs: null, os: null, tmuxVersion: null, claudeVersion: null, error: errText(e) };
+      test = {
+        ok: false,
+        latencyMs: null,
+        os: null,
+        tmuxVersion: null,
+        claudeVersion: null,
+        error: errText(e),
+      };
     } finally {
       testing = false;
     }
@@ -127,7 +151,11 @@
     saving = true;
     saveError = null;
     try {
-      const s = await api.saveConnection({ id: "", name: name.trim() || host.trim(), target: target() });
+      const s = await api.saveConnection({
+        id: "",
+        name: name.trim() || host.trim(),
+        target: target(),
+      });
       await app.refreshHosts();
       app.view = { kind: "host", hostId: s.id };
       open = false;
@@ -150,12 +178,24 @@
     <header>
       <h2>New connection</h2>
       <div class="tabs" role="tablist" aria-label="Input method">
-        <button type="button" role="tab" aria-selected={tab === "form"} class:on={tab === "form"} onclick={() => showTab("form")}
-          >Form</button
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "form"}
+          class:on={tab === "form"}
+          onclick={() => showTab("form")}
         >
-        <button type="button" role="tab" aria-selected={tab === "paste"} class:on={tab === "paste"} onclick={() => showTab("paste")}
-          >Paste command</button
+          Form
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "paste"}
+          class:on={tab === "paste"}
+          onclick={() => showTab("paste")}
         >
+          Paste command
+        </button>
       </div>
     </header>
 
@@ -176,16 +216,25 @@
                 e.preventDefault();
                 void parse();
               }
-            }}
-          ></textarea>
+            }}></textarea>
         </label>
-        <p class="hint">Understands <code>-p -i -l -J</code> and allow-listed <code>-o</code> options. Remote commands aren’t allowed.</p>
+        <p class="hint">
+          Understands <code>-p -i -l -J</code> and allow-listed <code>-o</code> options.
+          Remote commands aren’t allowed.
+        </p>
         {#if parseError}
           <pre class="parse-error">{parseError}</pre>
         {/if}
         <div class="row end">
-          <button type="button" class="btn" onclick={() => (open = false)}>Cancel</button>
-          <button type="button" class="btn primary" onclick={parse} disabled={parsing || !cmdline.trim()}>
+          <button type="button" class="btn" onclick={() => (open = false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="btn primary"
+            onclick={parse}
+            disabled={parsing || !cmdline.trim()}
+          >
             {parsing ? "Parsing…" : "Fill form"}
           </button>
         </div>
@@ -195,42 +244,88 @@
         <div class="grid">
           <label class="field span2">
             <span>Name</span>
-            <input class="input" bind:value={name} placeholder={host || "My server"} autocomplete="off" />
+            <input
+              class="input"
+              bind:value={name}
+              placeholder={host || "My server"}
+              autocomplete="off"
+            />
           </label>
           <label class="field">
             <span>Host</span>
-            <input class="input mono" bind:this={hostInput} bind:value={host} placeholder="example.com" spellcheck="false" autocomplete="off" required />
+            <input
+              class="input mono"
+              bind:this={hostInput}
+              bind:value={host}
+              placeholder="example.com"
+              spellcheck="false"
+              autocomplete="off"
+              required
+            />
           </label>
           <label class="field">
             <span>User</span>
-            <input class="input mono" bind:value={user} placeholder="default" spellcheck="false" autocomplete="off" />
+            <input
+              class="input mono"
+              bind:value={user}
+              placeholder="default"
+              spellcheck="false"
+              autocomplete="off"
+            />
           </label>
           <label class="field">
             <span>Port</span>
-            <input class="input mono" bind:value={port} placeholder="22" inputmode="numeric" aria-invalid={!portValid} autocomplete="off" />
+            <input
+              class="input mono"
+              bind:value={port}
+              placeholder="22"
+              inputmode="numeric"
+              aria-invalid={!portValid}
+              autocomplete="off"
+            />
           </label>
           <label class="field">
             <span>Jump host</span>
-            <input class="input mono" bind:value={proxyJump} placeholder="none" spellcheck="false" autocomplete="off" />
+            <input
+              class="input mono"
+              bind:value={proxyJump}
+              placeholder="none"
+              spellcheck="false"
+              autocomplete="off"
+            />
           </label>
           <label class="field span2">
             <span>Identity file</span>
-            <input class="input mono" bind:value={identityFile} placeholder="~/.ssh/id_ed25519" spellcheck="false" autocomplete="off" />
+            <input
+              class="input mono"
+              bind:value={identityFile}
+              placeholder="~/.ssh/id_ed25519"
+              spellcheck="false"
+              autocomplete="off"
+            />
           </label>
         </div>
 
         {#if options.length}
           <div class="options">
             {#each options as [k, v], i (k + i)}
-              <span class="chip mono"
-                >-o {k}={v}
-                <button type="button" aria-label="Remove option" onclick={() => options.splice(i, 1)}>✕</button></span
-              >
+              <span class="chip mono">
+                -o {k}={v}
+                <button
+                  type="button"
+                  aria-label="Remove option"
+                  onclick={() => options.splice(i, 1)}
+                >
+                  ✕
+                </button>
+              </span>
             {/each}
           </div>
         {/if}
 
-        {#if !portValid}<p class="field-error">Port must be a number between 1 and 65535.</p>{/if}
+        {#if !portValid}<p class="field-error">
+            Port must be a number between 1 and 65535.
+          </p>{/if}
 
         {#if testing}
           <p class="hint">Running an ssh round trip…</p>
@@ -240,10 +335,21 @@
         {#if saveError}<pre class="parse-error">{saveError}</pre>{/if}
 
         <div class="row">
-          <button type="button" class="btn" onclick={runTest} disabled={!valid || testing}>{testing ? "Testing…" : "Test"}</button>
+          <button
+            type="button"
+            class="btn"
+            onclick={runTest}
+            disabled={!valid || testing}
+          >
+            {testing ? "Testing…" : "Test"}
+          </button>
           <div class="spacer"></div>
-          <button type="button" class="btn" onclick={() => (open = false)}>Cancel</button>
-          <button type="submit" class="btn primary" disabled={!valid || saving}>Save</button>
+          <button type="button" class="btn" onclick={() => (open = false)}>
+            Cancel
+          </button>
+          <button type="submit" class="btn primary" disabled={!valid || saving}>
+            Save
+          </button>
         </div>
       </form>
     {/if}

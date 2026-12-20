@@ -1,0 +1,7 @@
+package-lock.json
+src-tauri/target/
+src-tauri/target.noindex/
+src-tauri/gen/
+build/
+.svelte-kit/
+dist/

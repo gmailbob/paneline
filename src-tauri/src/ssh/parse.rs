@@ -4,9 +4,20 @@ use crate::types::ConnTarget;
 
 /// `-o` keys Paneline passes through (canonical spelling).
 const ALLOWED_OPTIONS: &[&str] = &[
-    "Port", "User", "IdentityFile", "IdentitiesOnly", "ProxyJump", "ServerAliveInterval",
-    "ServerAliveCountMax", "ConnectTimeout", "StrictHostKeyChecking", "UserKnownHostsFile",
-    "HostKeyAlias", "AddKeysToAgent", "Compression", "IPQoS",
+    "Port",
+    "User",
+    "IdentityFile",
+    "IdentitiesOnly",
+    "ProxyJump",
+    "ServerAliveInterval",
+    "ServerAliveCountMax",
+    "ConnectTimeout",
+    "StrictHostKeyChecking",
+    "UserKnownHostsFile",
+    "HostKeyAlias",
+    "AddKeysToAgent",
+    "Compression",
+    "IPQoS",
 ];
 
 /// Flags accepted and dropped (they don't change where we connect).
@@ -83,7 +94,8 @@ pub fn parse_with_aliases(cmdline: &str, aliases: &[String]) -> AppResult<ConnTa
             let val = if !attached.is_empty() {
                 attached
             } else {
-                it.next().ok_or_else(|| AppError::Invalid(format!("ssh flag -{f} needs a value")))?
+                it.next()
+                    .ok_or_else(|| AppError::Invalid(format!("ssh flag -{f} needs a value")))?
             };
             if val.is_empty() || val.starts_with('-') || val.contains(['\n', '\r', '\0']) {
                 return Err(AppError::Invalid(format!("bad value for -{f}: {val:?}")));
@@ -115,7 +127,14 @@ pub fn parse_with_aliases(cmdline: &str, aliases: &[String]) -> AppResult<ConnTa
     if only_host && aliases.iter().any(|a| a == &host) {
         return Ok(ConnTarget::Alias { alias: host });
     }
-    Ok(ConnTarget::Manual { host, user, port, identity_file, proxy_jump, options })
+    Ok(ConnTarget::Manual {
+        host,
+        user,
+        port,
+        identity_file,
+        proxy_jump,
+        options,
+    })
 }
 
 fn is_ssh_program(w: &str) -> bool {
@@ -133,7 +152,9 @@ fn parse_port(s: &str) -> AppResult<u16> {
 /// `Key=Value` or `Key Value` (as ssh accepts) -> (canonical key, value).
 fn parse_option(s: &str) -> AppResult<(String, String)> {
     let s = s.trim();
-    let end = s.find(|c: char| c == '=' || c.is_whitespace()).unwrap_or(s.len());
+    let end = s
+        .find(|c: char| c == '=' || c.is_whitespace())
+        .unwrap_or(s.len());
     let key = &s[..end];
     let mut val = s[end..].trim_start();
     if let Some(v) = val.strip_prefix('=') {
@@ -162,7 +183,9 @@ fn split_destination(d: &str) -> AppResult<(Option<String>, String, Option<u16>)
     let (host, port) = if uri {
         if let Some(h) = hostport.strip_prefix('[') {
             // [v6]:port
-            let (h, tail) = h.split_once(']').ok_or_else(|| AppError::Invalid(format!("bad host: {d:?}")))?;
+            let (h, tail) = h
+                .split_once(']')
+                .ok_or_else(|| AppError::Invalid(format!("bad host: {d:?}")))?;
             let port = match tail.strip_prefix(':') {
                 Some(p) => Some(parse_port(p)?),
                 None if tail.is_empty() => None,
@@ -181,7 +204,10 @@ fn split_destination(d: &str) -> AppResult<(Option<String>, String, Option<u16>)
     if user.as_deref() == Some("") {
         return Err(AppError::Invalid(format!("empty user in {d:?}")));
     }
-    if host.is_empty() || host.starts_with('-') || host.contains(|c: char| c.is_whitespace() || c.is_control()) {
+    if host.is_empty()
+        || host.starts_with('-')
+        || host.contains(|c: char| c.is_whitespace() || c.is_control())
+    {
         return Err(AppError::Invalid(format!("bad host: {d:?}")));
     }
     Ok((user, host, port))
@@ -196,7 +222,14 @@ mod tests {
     }
 
     fn manual(host: &str) -> ConnTarget {
-        ConnTarget::Manual { host: host.into(), user: None, port: None, identity_file: None, proxy_jump: None, options: vec![] }
+        ConnTarget::Manual {
+            host: host.into(),
+            user: None,
+            port: None,
+            identity_file: None,
+            proxy_jump: None,
+            options: vec![],
+        }
     }
 
     fn err(s: &str) -> String {
@@ -224,7 +257,9 @@ mod tests {
 
     #[test]
     fn attached_and_clustered_flags() {
-        let t = p("-p2222 -lalice -oStrictHostKeyChecking=no -o 'connecttimeout 5' -vvvT -Ai key host").unwrap();
+        let t =
+            p("-p2222 -lalice -oStrictHostKeyChecking=no -o 'connecttimeout 5' -vvvT -Ai key host")
+                .unwrap();
         assert_eq!(
             t,
             ConnTarget::Manual {
@@ -243,24 +278,59 @@ mod tests {
 
     #[test]
     fn alias_detection() {
-        assert_eq!(p("ssh myalias").unwrap(), ConnTarget::Alias { alias: "myalias".into() });
-        assert_eq!(p("ssh -t -v c8gn").unwrap(), ConnTarget::Alias { alias: "c8gn".into() });
-        assert_eq!(p("/usr/bin/ssh -- myalias").unwrap(), ConnTarget::Alias { alias: "myalias".into() });
+        assert_eq!(
+            p("ssh myalias").unwrap(),
+            ConnTarget::Alias {
+                alias: "myalias".into()
+            }
+        );
+        assert_eq!(
+            p("ssh -t -v c8gn").unwrap(),
+            ConnTarget::Alias {
+                alias: "c8gn".into()
+            }
+        );
+        assert_eq!(
+            p("/usr/bin/ssh -- myalias").unwrap(),
+            ConnTarget::Alias {
+                alias: "myalias".into()
+            }
+        );
         assert_eq!(p("other").unwrap(), manual("other"));
         // Anything besides the host => Manual, even for an alias.
-        assert!(matches!(p("ssh -p 22 myalias").unwrap(), ConnTarget::Manual { .. }));
-        assert!(matches!(p("ssh me@myalias").unwrap(), ConnTarget::Manual { .. }));
+        assert!(matches!(
+            p("ssh -p 22 myalias").unwrap(),
+            ConnTarget::Manual { .. }
+        ));
+        assert!(matches!(
+            p("ssh me@myalias").unwrap(),
+            ConnTarget::Manual { .. }
+        ));
     }
 
     #[test]
     fn user_precedence_and_uri() {
-        let ConnTarget::Manual { user, host, .. } = p("ssh -l first second@h").unwrap() else { panic!() };
+        let ConnTarget::Manual { user, host, .. } = p("ssh -l first second@h").unwrap() else {
+            panic!()
+        };
         assert_eq!((user.as_deref(), host.as_str()), (Some("first"), "h"));
-        let ConnTarget::Manual { user, host, .. } = p("ssh a@b@h").unwrap() else { panic!() };
+        let ConnTarget::Manual { user, host, .. } = p("ssh a@b@h").unwrap() else {
+            panic!()
+        };
         assert_eq!((user.as_deref(), host.as_str()), (Some("a@b"), "h"));
-        let ConnTarget::Manual { user, host, port, .. } = p("ssh ssh://u@h.example:2200").unwrap() else { panic!() };
-        assert_eq!((user.as_deref(), host.as_str(), port), (Some("u"), "h.example", Some(2200)));
-        let ConnTarget::Manual { host, port, .. } = p("ssh://[::1]:22").unwrap() else { panic!() };
+        let ConnTarget::Manual {
+            user, host, port, ..
+        } = p("ssh ssh://u@h.example:2200").unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            (user.as_deref(), host.as_str(), port),
+            (Some("u"), "h.example", Some(2200))
+        );
+        let ConnTarget::Manual { host, port, .. } = p("ssh://[::1]:22").unwrap() else {
+            panic!()
+        };
         assert_eq!((host.as_str(), port), ("::1", Some(22)));
     }
 
@@ -292,7 +362,15 @@ mod tests {
     fn check_option_allowlist() {
         assert!(check_option("IdentitiesOnly").is_ok());
         assert!(check_option("ipqos").is_ok());
-        for k in ["ProxyCommand", "LocalCommand", "PermitLocalCommand", "KnownHostsCommand", "Match", "RemoteCommand", ""] {
+        for k in [
+            "ProxyCommand",
+            "LocalCommand",
+            "PermitLocalCommand",
+            "KnownHostsCommand",
+            "Match",
+            "RemoteCommand",
+            "",
+        ] {
             assert!(check_option(k).is_err(), "{k} should be rejected");
         }
     }

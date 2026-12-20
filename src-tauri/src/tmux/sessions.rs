@@ -13,13 +13,20 @@ async fn run(target: &ConnTarget, body: &str) -> AppResult<std::process::Output>
     cmd.stdin(std::process::Stdio::null());
     match tokio::time::timeout(TIMEOUT, cmd.output()).await {
         Ok(r) => Ok(r?),
-        Err(_) => Err(AppError::Ssh(format!("timed out after {} s", TIMEOUT.as_secs()))),
+        Err(_) => Err(AppError::Ssh(format!(
+            "timed out after {} s",
+            TIMEOUT.as_secs()
+        ))),
     }
 }
 
 fn stderr_text(out: &std::process::Output) -> String {
     let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    if e.is_empty() { format!("exited with {}", out.status) } else { e }
+    if e.is_empty() {
+        format!("exited with {}", out.status)
+    } else {
+        e
+    }
 }
 
 /// All tmux sessions on the host; empty when no tmux server is running there.
@@ -35,7 +42,10 @@ case \"$out\" in *\"no server running\"*|*\"error connecting\"*) echo PL_NO_SERV
         return Err(AppError::Tmux(stderr_text(&out)));
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let mut v: Vec<SessionInfo> = text.lines().filter_map(protocol::parse_session_line).collect();
+    let mut v: Vec<SessionInfo> = text
+        .lines()
+        .filter_map(protocol::parse_session_line)
+        .collect();
     v.sort_by_key(|s| std::cmp::Reverse(s.activity));
     Ok(v)
 }

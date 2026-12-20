@@ -31,12 +31,19 @@ pub const TEST_SCRIPT: &str = concat!(
 /// ssh's stderr verbatim (trimmed), or the exit status if stderr is empty.
 pub fn stderr_or_status(out: &std::process::Output) -> String {
     let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    if err.is_empty() { format!("ssh exited with {}", out.status) } else { err }
+    if err.is_empty() {
+        format!("ssh exited with {}", out.status)
+    } else {
+        err
+    }
 }
 
 /// Parse `ssh -G` output (lowercase `key value` lines).
 pub fn parse_dump_g(text: &str) -> AppResult<HostDetails> {
-    let mut d = HostDetails { port: 22, ..Default::default() };
+    let mut d = HostDetails {
+        port: 22,
+        ..Default::default()
+    };
     for line in text.lines() {
         let line = line.trim_end_matches('\r');
         let (k, v) = line.split_once(' ').unwrap_or((line, ""));
@@ -44,7 +51,11 @@ pub fn parse_dump_g(text: &str) -> AppResult<HostDetails> {
         match k {
             "hostname" => d.hostname = v.to_string(),
             "user" => d.user = v.to_string(),
-            "port" => d.port = v.parse().map_err(|_| AppError::Ssh(format!("ssh -G: bad port {v:?}")))?,
+            "port" => {
+                d.port = v
+                    .parse()
+                    .map_err(|_| AppError::Ssh(format!("ssh -G: bad port {v:?}")))?
+            }
             "identityfile" if !v.is_empty() => d.identity_files.push(super::expand_tilde(v)),
             "proxyjump" => d.proxy_jump = (!v.is_empty() && v != "none").then(|| v.to_string()),
             _ => {}
@@ -58,14 +69,17 @@ pub fn parse_dump_g(text: &str) -> AppResult<HostDetails> {
 
 /// Turn the probe's stdout into a TestResult (ok only if the PL_OK marker came back).
 pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
-    let (mut ok, mut uname, mut pretty, mut macos, mut tmux, mut claude) = (false, None, None, None, None, None);
+    let (mut ok, mut uname, mut pretty, mut macos, mut tmux, mut claude) =
+        (false, None, None, None, None, None);
     for line in stdout.lines() {
         let line = line.trim_end_matches('\r');
         if line == "PL_OK" {
             ok = true;
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else { continue };
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
         let v = v.trim();
         if v.is_empty() {
             continue;
@@ -73,7 +87,9 @@ pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
         let v = Some(v.to_string());
         match k {
             "PL_OS" => uname = v,
-            "PL_PRETTY" => pretty = v.map(|s| s.trim_matches(|c| c == '"' || c == '\'').to_string()),
+            "PL_PRETTY" => {
+                pretty = v.map(|s| s.trim_matches(|c| c == '"' || c == '\'').to_string())
+            }
             "PL_MACOS" => macos = v.map(|s| format!("macOS {s}")),
             "PL_TMUX" => tmux = v.map(|s| s.strip_prefix("tmux ").unwrap_or(&s).to_string()),
             "PL_CLAUDE" => claude = v,
@@ -82,7 +98,9 @@ pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
     }
     if !ok {
         return TestResult {
-            error: Some("connected, but the remote shell did not run the probe (no PL_OK marker)".into()),
+            error: Some(
+                "connected, but the remote shell did not run the probe (no PL_OK marker)".into(),
+            ),
             ..Default::default()
         };
     }
@@ -90,7 +108,14 @@ pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
         (Some(p), Some(u)) => Some(format!("{p} ({u})")),
         (p, u) => p.or(u),
     };
-    TestResult { ok: true, latency_ms: Some(latency_ms), os, tmux_version: tmux, claude_version: claude, error: None }
+    TestResult {
+        ok: true,
+        latency_ms: Some(latency_ms),
+        os,
+        tmux_version: tmux,
+        claude_version: claude,
+        error: None,
+    }
 }
 
 #[cfg(test)]
@@ -101,7 +126,10 @@ mod tests {
     #[test]
     fn dump_g() {
         let d = parse_dump_g("user ec2-user\nhostname h.example\nport 2200\nidentityfile ~/.ssh/a\nidentityfile /abs/b\nproxyjump none\n").unwrap();
-        assert_eq!((d.hostname.as_str(), d.user.as_str(), d.port), ("h.example", "ec2-user", 2200));
+        assert_eq!(
+            (d.hostname.as_str(), d.user.as_str(), d.port),
+            ("h.example", "ec2-user", 2200)
+        );
         assert_eq!(d.identity_files.len(), 2);
         assert!(!d.identity_files[0].starts_with('~'));
         assert_eq!(d.identity_files[1], "/abs/b");
@@ -133,14 +161,22 @@ mod tests {
 
     #[test]
     fn script_is_safe_for_any_login_shell() {
-        let inner = TEST_SCRIPT.strip_prefix("sh -c '").unwrap().strip_suffix('\'').unwrap();
+        let inner = TEST_SCRIPT
+            .strip_prefix("sh -c '")
+            .unwrap()
+            .strip_suffix('\'')
+            .unwrap();
         assert!(!inner.contains(['\'', '\n', '!']));
     }
 
     #[test]
     fn script_runs_locally_under_sh() {
         // The probe itself, without ssh: proves it is valid POSIX sh and prints PL_OK.
-        let out = std::process::Command::new("sh").arg("-c").arg(TEST_SCRIPT).output().unwrap();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(TEST_SCRIPT)
+            .output()
+            .unwrap();
         assert!(out.status.success());
         let r = parse_markers(&String::from_utf8_lossy(&out.stdout), 0);
         assert!(r.ok && r.os.is_some(), "{r:?}");
@@ -151,12 +187,24 @@ mod tests {
     #[ignore]
     async fn live_c8gn() {
         let cfg = crate::ssh::default_config_path().unwrap();
-        let names: Vec<String> = crate::ssh::list_config_hosts(&cfg).unwrap().into_iter().map(|h| h.name).collect();
+        let names: Vec<String> = crate::ssh::list_config_hosts(&cfg)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.name)
+            .collect();
         println!("config hosts: {names:?}");
-        println!("parse(\"ssh c8gn\"): {:?}", crate::ssh::parse_ssh_command("ssh c8gn"));
-        let t = ConnTarget::Alias { alias: "c8gn".into() };
+        println!(
+            "parse(\"ssh c8gn\"): {:?}",
+            crate::ssh::parse_ssh_command("ssh c8gn")
+        );
+        let t = ConnTarget::Alias {
+            alias: "c8gn".into(),
+        };
         println!("resolve: {:#?}", crate::ssh::resolve(&t).await);
-        println!("test_connection: {:#?}", crate::ssh::test_connection(&t).await);
+        println!(
+            "test_connection: {:#?}",
+            crate::ssh::test_connection(&t).await
+        );
         let bad = ConnTarget::Manual {
             host: "nonexistent.invalid".into(),
             user: None,
@@ -165,6 +213,9 @@ mod tests {
             proxy_jump: None,
             options: vec![],
         };
-        println!("test_connection(bad): {:#?}", crate::ssh::test_connection(&bad).await);
+        println!(
+            "test_connection(bad): {:#?}",
+            crate::ssh::test_connection(&bad).await
+        );
     }
 }

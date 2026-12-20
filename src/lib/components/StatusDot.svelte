@@ -12,7 +12,12 @@
   };
 </script>
 
-<span class="dot {status}" title={labels[status]} aria-label={labels[status]} role="img"></span>
+<span
+  class="dot {status}"
+  title={labels[status]}
+  aria-label={labels[status]}
+  role="img"
+></span>
 
 <style>
   .dot {

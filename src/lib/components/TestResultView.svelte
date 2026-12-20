@@ -6,7 +6,11 @@
     result,
     target = null,
     hostId = null,
-  }: { result: TestResult; target?: ConnTarget | null; hostId?: string | null } = $props();
+  }: {
+    result: TestResult;
+    target?: ConnTarget | null;
+    hostId?: string | null;
+  } = $props();
   // "3.6a", "next-3.7", "master" are fine; "1.8", "2.9a" are too old for control mode.
   const tmuxOk = $derived.by(() => {
     const v = result.tmuxVersion;
@@ -19,7 +23,11 @@
 {#if result.ok}
   <div>
     <div class="ok-title" class:warn={!tmuxOk}>
-      {!result.tmuxVersion ? "Connected, but tmux is missing" : tmuxOk ? "Connection works" : "Connected, but tmux is too old"}
+      {!result.tmuxVersion
+        ? "Connected, but tmux is missing"
+        : tmuxOk
+          ? "Connection works"
+          : "Connected, but tmux is too old"}
     </div>
     <dl class="result">
       <dt>Latency</dt>
@@ -29,11 +37,15 @@
       <dt>tmux</dt>
       <dd class:missing={!tmuxOk}>
         {result.tmuxVersion
-          ? tmuxOk ? result.tmuxVersion : `${result.tmuxVersion} — Paneline needs tmux 3.0 or newer`
+          ? tmuxOk
+            ? result.tmuxVersion
+            : `${result.tmuxVersion} — Paneline needs tmux 3.0 or newer`
           : "not found — tmux 3.x is required"}
       </dd>
       <dt>claude</dt>
-      <dd class:dim={!result.claudeVersion}>{result.claudeVersion ?? "not installed"}</dd>
+      <dd class:dim={!result.claudeVersion}>
+        {result.claudeVersion ?? "not installed"}
+      </dd>
     </dl>
   </div>
 {:else}

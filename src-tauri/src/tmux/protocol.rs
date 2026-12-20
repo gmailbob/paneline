@@ -30,31 +30,77 @@ pub struct Reply {
 impl Reply {
     /// Body as text (lossy UTF-8), lines joined with `\n`. Used for error messages.
     pub fn text(&self) -> String {
-        let v: Vec<String> = self.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
+        let v: Vec<String> = self
+            .lines
+            .iter()
+            .map(|l| String::from_utf8_lossy(l).into_owned())
+            .collect();
         v.join("\n")
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notification {
-    Output { pane: String, data: Vec<u8> },
-    ExtendedOutput { pane: String, data: Vec<u8> },
-    WindowAdd { window: String },
-    WindowClose { window: String },
-    WindowRenamed { window: String, name: String },
-    UnlinkedWindowAdd { window: String },
-    UnlinkedWindowClose { window: String },
-    UnlinkedWindowRenamed { window: String, name: String },
-    LayoutChange { window: String, layout: String },
-    SessionChanged { session: String, name: String },
-    SessionRenamed { name: String },
-    SessionWindowChanged { session: String, window: String },
-    WindowPaneChanged { window: String, pane: String },
-    PaneModeChanged { pane: String },
+    Output {
+        pane: String,
+        data: Vec<u8>,
+    },
+    ExtendedOutput {
+        pane: String,
+        data: Vec<u8>,
+    },
+    WindowAdd {
+        window: String,
+    },
+    WindowClose {
+        window: String,
+    },
+    WindowRenamed {
+        window: String,
+        name: String,
+    },
+    UnlinkedWindowAdd {
+        window: String,
+    },
+    UnlinkedWindowClose {
+        window: String,
+    },
+    UnlinkedWindowRenamed {
+        window: String,
+        name: String,
+    },
+    LayoutChange {
+        window: String,
+        layout: String,
+    },
+    SessionChanged {
+        session: String,
+        name: String,
+    },
+    SessionRenamed {
+        name: String,
+    },
+    SessionWindowChanged {
+        session: String,
+        window: String,
+    },
+    WindowPaneChanged {
+        window: String,
+        pane: String,
+    },
+    PaneModeChanged {
+        pane: String,
+    },
     SessionsChanged,
-    Exit { reason: Option<String> },
-    Pause { pane: String },
-    Continue { pane: String },
+    Exit {
+        reason: Option<String>,
+    },
+    Pause {
+        pane: String,
+    },
+    Continue {
+        pane: String,
+    },
     /// Any other `%...` line (or a non-`%` line outside a block); ignored by the client.
     Other(String),
 }
@@ -118,9 +164,19 @@ impl Parser {
             // tmux writes the same `<time> <num> <flags>` on %begin and its %end/%error; a body
             // line (e.g. captured pane text) only ends the block if it repeats all three.
             for (tag, ok) in [(&b"%end "[..], true), (&b"%error "[..], false)] {
-                if line.strip_prefix(tag).is_some_and(|rest| rest == b.guard.as_slice()) {
-                    let Block { num, flags, lines, .. } = self.block.take().unwrap();
-                    return Some(Item::Reply(Reply { num, ok, flags, lines }));
+                if line
+                    .strip_prefix(tag)
+                    .is_some_and(|rest| rest == b.guard.as_slice())
+                {
+                    let Block {
+                        num, flags, lines, ..
+                    } = self.block.take().unwrap();
+                    return Some(Item::Reply(Reply {
+                        num,
+                        ok,
+                        flags,
+                        lines,
+                    }));
                 }
             }
             b.lines.push(line.to_vec());
@@ -128,7 +184,12 @@ impl Parser {
         }
         if let Some(rest) = line.strip_prefix(b"%begin ") {
             let (num, flags) = guard_fields(rest).unwrap_or((u64::MAX, 1));
-            self.block = Some(Block { num, flags, guard: rest.to_vec(), lines: Vec::new() });
+            self.block = Some(Block {
+                num,
+                flags,
+                guard: rest.to_vec(),
+                lines: Vec::new(),
+            });
             return None;
         }
         Some(Item::Notify(parse_notification(line)))
@@ -150,8 +211,13 @@ pub fn decode_octal(s: &[u8]) -> Vec<u8> {
     let mut i = 0;
     while i < s.len() {
         let b = s[i];
-        if b == b'\\' && i + 4 <= s.len() && s[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
-            let v = (s[i + 1] - b'0') as u32 * 64 + (s[i + 2] - b'0') as u32 * 8 + (s[i + 3] - b'0') as u32;
+        if b == b'\\'
+            && i + 4 <= s.len()
+            && s[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c))
+        {
+            let v = (s[i + 1] - b'0') as u32 * 64
+                + (s[i + 2] - b'0') as u32 * 8
+                + (s[i + 3] - b'0') as u32;
             out.push((v & 0xff) as u8);
             i += 4;
         } else {
@@ -180,29 +246,59 @@ pub fn parse_notification(line: &[u8]) -> Notification {
     let (a, after_a) = word(rest);
     let (b, _) = word(after_a);
     match tag {
-        b"%output" => Output { pane: lossy(a), data: decode_octal(after_a) },
+        b"%output" => Output {
+            pane: lossy(a),
+            data: decode_octal(after_a),
+        },
         b"%extended-output" => {
             // %extended-output %pane age ... : data
             let data = match find(rest, b" : ") {
                 Some(p) => decode_octal(&rest[p + 3..]),
                 None => Vec::new(),
             };
-            ExtendedOutput { pane: lossy(a), data }
+            ExtendedOutput {
+                pane: lossy(a),
+                data,
+            }
         }
         b"%window-add" => WindowAdd { window: lossy(a) },
         b"%window-close" => WindowClose { window: lossy(a) },
-        b"%window-renamed" => WindowRenamed { window: lossy(a), name: lossy(after_a) },
+        b"%window-renamed" => WindowRenamed {
+            window: lossy(a),
+            name: lossy(after_a),
+        },
         b"%unlinked-window-add" => UnlinkedWindowAdd { window: lossy(a) },
         b"%unlinked-window-close" => UnlinkedWindowClose { window: lossy(a) },
-        b"%unlinked-window-renamed" => UnlinkedWindowRenamed { window: lossy(a), name: lossy(after_a) },
-        b"%layout-change" => LayoutChange { window: lossy(a), layout: lossy(b) },
-        b"%session-changed" => SessionChanged { session: lossy(a), name: lossy(after_a) },
+        b"%unlinked-window-renamed" => UnlinkedWindowRenamed {
+            window: lossy(a),
+            name: lossy(after_a),
+        },
+        b"%layout-change" => LayoutChange {
+            window: lossy(a),
+            layout: lossy(b),
+        },
+        b"%session-changed" => SessionChanged {
+            session: lossy(a),
+            name: lossy(after_a),
+        },
         b"%session-renamed" => SessionRenamed { name: lossy(rest) },
-        b"%session-window-changed" => SessionWindowChanged { session: lossy(a), window: lossy(b) },
-        b"%window-pane-changed" => WindowPaneChanged { window: lossy(a), pane: lossy(b) },
+        b"%session-window-changed" => SessionWindowChanged {
+            session: lossy(a),
+            window: lossy(b),
+        },
+        b"%window-pane-changed" => WindowPaneChanged {
+            window: lossy(a),
+            pane: lossy(b),
+        },
         b"%pane-mode-changed" => PaneModeChanged { pane: lossy(a) },
         b"%sessions-changed" => SessionsChanged,
-        b"%exit" => Exit { reason: if rest.is_empty() { None } else { Some(lossy(rest)) } },
+        b"%exit" => Exit {
+            reason: if rest.is_empty() {
+                None
+            } else {
+                Some(lossy(rest))
+            },
+        },
         b"%pause" => Pause { pane: lossy(a) },
         b"%continue" => Continue { pane: lossy(a) },
         _ => Other(lossy(line)),
@@ -220,7 +316,14 @@ pub const SEP: char = '\u{1f}';
 
 /// `list-windows -F` format: session, window id, index, active, name (name last: may contain anything).
 pub fn windows_format() -> String {
-    ["#{session_name}", "#{window_id}", "#{window_index}", "#{window_active}", "#{window_name}"].join(&SEP.to_string())
+    [
+        "#{session_name}",
+        "#{window_id}",
+        "#{window_index}",
+        "#{window_active}",
+        "#{window_name}",
+    ]
+    .join(&SEP.to_string())
 }
 
 /// `list-panes -s -F` format; title last.
@@ -293,7 +396,13 @@ pub fn build_layout(window_lines: &[Vec<u8>], pane_lines: &[Vec<u8>]) -> (String
             if session.is_empty() {
                 session = w.session.clone();
             }
-            windows.push(WindowInfo { id: w.id, index: w.index, name: w.name, active: w.active, panes: Vec::new() });
+            windows.push(WindowInfo {
+                id: w.id,
+                index: w.index,
+                name: w.name,
+                active: w.active,
+                panes: Vec::new(),
+            });
         }
     }
     for l in pane_lines {
@@ -400,8 +509,13 @@ pub fn restore_data(st: &PaneState, main: &[Vec<u8>], saved_normal: &[Vec<u8>]) 
         out.extend_from_slice(b"\x1b[?1049h\x1b[H\x1b[2J");
     }
     join(&mut out, main);
-    if st.height > 0 && st.scroll_lower > st.scroll_upper && (st.scroll_upper != 0 || st.scroll_lower + 1 != st.height) {
-        out.extend_from_slice(format!("\x1b[{};{}r", st.scroll_upper + 1, st.scroll_lower + 1).as_bytes());
+    if st.height > 0
+        && st.scroll_lower > st.scroll_upper
+        && (st.scroll_upper != 0 || st.scroll_lower + 1 != st.height)
+    {
+        out.extend_from_slice(
+            format!("\x1b[{};{}r", st.scroll_upper + 1, st.scroll_lower + 1).as_bytes(),
+        );
     }
     let modes: [(bool, &[u8]); 8] = [
         (st.cursor_keys_app, b"\x1b[?1h"),
@@ -503,7 +617,8 @@ pub fn is_valid_session(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
         && !s.starts_with('-')
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
 }
 
 /// Argument for `rename-window`: no control characters; `#` doubled (tmux expands formats in names).
@@ -574,9 +689,15 @@ mod tests {
     #[test]
     fn session_lines() {
         let s = parse_session_line("paneline\x1f2\x1f1\x1f1797654725\x1f1797654800").unwrap();
-        assert_eq!((s.name.as_str(), s.windows, s.attached, s.created), ("paneline", 2, 1, 1797654725));
+        assert_eq!(
+            (s.name.as_str(), s.windows, s.attached, s.created),
+            ("paneline", 2, 1, 1797654725)
+        );
         assert!(parse_session_line("garbage").is_none());
-        assert!(parse_session_line("x_2_1_3_4").is_none(), "separator rewritten as _ must not parse");
+        assert!(
+            parse_session_line("x_2_1_3_4").is_none(),
+            "separator rewritten as _ must not parse"
+        );
     }
 
     #[test]
@@ -591,13 +712,19 @@ mod tests {
     fn paste_commands_quote_and_chunk() {
         assert_eq!(dq_octal(b"a b\n\"$#\\"), "\"a b\\012\\042\\044\\043\\134\"");
         let c = paste_commands("%3", "ab\r\ncd", "pl-1", 3);
-        assert_eq!(c, vec![
-            "set-buffer -b pl-1 \"ab\\012\"".to_string(),
-            "set-buffer -a -b pl-1 \"cd\"".to_string(),
-            "paste-buffer -p -d -b pl-1 -t %3".to_string(),
-        ]);
+        assert_eq!(
+            c,
+            vec![
+                "set-buffer -b pl-1 \"ab\\012\"".to_string(),
+                "set-buffer -a -b pl-1 \"cd\"".to_string(),
+                "paste-buffer -p -d -b pl-1 -t %3".to_string(),
+            ]
+        );
         assert!(paste_commands("%3", "", "pl-1", 3).is_empty());
-        assert_eq!(paste_commands("%3", "a\0b", "pl-1", 8)[0], "set-buffer -b pl-1 \"ab\"");
+        assert_eq!(
+            paste_commands("%3", "a\0b", "pl-1", 8)[0],
+            "set-buffer -b pl-1 \"ab\""
+        );
         assert!(paste_commands("%3", "\0", "pl-1", 8).is_empty());
     }
 
@@ -639,9 +766,28 @@ mod tests {
             ],
         );
         assert_eq!(items.len(), 6);
-        assert_eq!(items[0], Item::Reply(Reply { num: 271, ok: true, flags: 0, lines: vec![] }));
-        assert_eq!(items[1], Item::Notify(Notification::WindowAdd { window: "@0".into() }));
-        assert_eq!(items[2], Item::Notify(Notification::Output { pane: "%0".into(), data: b"hi\r\n".to_vec() }));
+        assert_eq!(
+            items[0],
+            Item::Reply(Reply {
+                num: 271,
+                ok: true,
+                flags: 0,
+                lines: vec![]
+            })
+        );
+        assert_eq!(
+            items[1],
+            Item::Notify(Notification::WindowAdd {
+                window: "@0".into()
+            })
+        );
+        assert_eq!(
+            items[2],
+            Item::Notify(Notification::Output {
+                pane: "%0".into(),
+                data: b"hi\r\n".to_vec()
+            })
+        );
         match &items[3] {
             Item::Reply(r) => {
                 assert!(r.ok);
@@ -651,7 +797,13 @@ mod tests {
             }
             x => panic!("{x:?}"),
         }
-        assert_eq!(items[4], Item::Notify(Notification::Output { pane: "%1".into(), data: b"x".to_vec() }));
+        assert_eq!(
+            items[4],
+            Item::Notify(Notification::Output {
+                pane: "%1".into(),
+                data: b"x".to_vec()
+            })
+        );
         match &items[5] {
             Item::Reply(r) => {
                 assert!(!r.ok);
@@ -666,8 +818,22 @@ mod tests {
     fn hook_reply_has_flags_zero() {
         // tmux 3.6a with `set-hook after-new-window ...`: our new-window (flags 1), then the hook's block (flags 0).
         let mut p = Parser::new();
-        let items = feed_all(&mut p, &[b"%begin 9 278 1", b"%end 9 278 1", b"%begin 9 279 0", b"%end 9 279 0"]);
-        let flags: Vec<u32> = items.iter().map(|i| match i { Item::Reply(r) => r.flags, _ => 99 }).collect();
+        let items = feed_all(
+            &mut p,
+            &[
+                b"%begin 9 278 1",
+                b"%end 9 278 1",
+                b"%begin 9 279 0",
+                b"%end 9 279 0",
+            ],
+        );
+        let flags: Vec<u32> = items
+            .iter()
+            .map(|i| match i {
+                Item::Reply(r) => r.flags,
+                _ => 99,
+            })
+            .collect();
         assert_eq!(flags, vec![1, 0]);
     }
 
@@ -675,33 +841,96 @@ mod tests {
     fn empty_body_lines_kept() {
         let mut p = Parser::new();
         let items = feed_all(&mut p, &[b"%begin 1 5 1", b"", b"a", b"", b"%end 1 5 1"]);
-        assert_eq!(items, vec![Item::Reply(Reply { num: 5, ok: true, flags: 1, lines: vec![vec![], b"a".to_vec(), vec![]] })]);
+        assert_eq!(
+            items,
+            vec![Item::Reply(Reply {
+                num: 5,
+                ok: true,
+                flags: 1,
+                lines: vec![vec![], b"a".to_vec(), vec![]]
+            })]
+        );
     }
 
     #[test]
     fn notifications() {
         use Notification::*;
         let n = |l: &[u8]| parse_notification(l);
-        assert_eq!(n(b"%output %12 "), Output { pane: "%12".into(), data: vec![] });
-        assert_eq!(n(b"%output %1 a b  c"), Output { pane: "%1".into(), data: b"a b  c".to_vec() });
+        assert_eq!(
+            n(b"%output %12 "),
+            Output {
+                pane: "%12".into(),
+                data: vec![]
+            }
+        );
+        assert_eq!(
+            n(b"%output %1 a b  c"),
+            Output {
+                pane: "%1".into(),
+                data: b"a b  c".to_vec()
+            }
+        );
         assert_eq!(
             n(b"%extended-output %3 15 : x\\033y"),
-            ExtendedOutput { pane: "%3".into(), data: b"x\x1by".to_vec() }
+            ExtendedOutput {
+                pane: "%3".into(),
+                data: b"x\x1by".to_vec()
+            }
         );
-        assert_eq!(n(b"%window-renamed @0 my name"), WindowRenamed { window: "@0".into(), name: "my name".into() });
+        assert_eq!(
+            n(b"%window-renamed @0 my name"),
+            WindowRenamed {
+                window: "@0".into(),
+                name: "my name".into()
+            }
+        );
         assert_eq!(
             n(b"%layout-change @0 a87d,100x30,0,0,0 a87d,100x30,0,0,0 *"),
-            LayoutChange { window: "@0".into(), layout: "a87d,100x30,0,0,0".into() }
+            LayoutChange {
+                window: "@0".into(),
+                layout: "a87d,100x30,0,0,0".into()
+            }
         );
-        assert_eq!(n(b"%session-changed $0 paneline-dev"), SessionChanged { session: "$0".into(), name: "paneline-dev".into() });
-        assert_eq!(n(b"%session-window-changed $0 @1"), SessionWindowChanged { session: "$0".into(), window: "@1".into() });
-        assert_eq!(n(b"%window-pane-changed @1 %4"), WindowPaneChanged { window: "@1".into(), pane: "%4".into() });
-        assert_eq!(n(b"%unlinked-window-close @1"), UnlinkedWindowClose { window: "@1".into() });
+        assert_eq!(
+            n(b"%session-changed $0 paneline-dev"),
+            SessionChanged {
+                session: "$0".into(),
+                name: "paneline-dev".into()
+            }
+        );
+        assert_eq!(
+            n(b"%session-window-changed $0 @1"),
+            SessionWindowChanged {
+                session: "$0".into(),
+                window: "@1".into()
+            }
+        );
+        assert_eq!(
+            n(b"%window-pane-changed @1 %4"),
+            WindowPaneChanged {
+                window: "@1".into(),
+                pane: "%4".into()
+            }
+        );
+        assert_eq!(
+            n(b"%unlinked-window-close @1"),
+            UnlinkedWindowClose {
+                window: "@1".into()
+            }
+        );
         assert_eq!(n(b"%sessions-changed"), SessionsChanged);
         assert_eq!(n(b"%exit"), Exit { reason: None });
-        assert_eq!(n(b"%exit detached"), Exit { reason: Some("detached".into()) });
+        assert_eq!(
+            n(b"%exit detached"),
+            Exit {
+                reason: Some("detached".into())
+            }
+        );
         assert_eq!(n(b"%pause %2"), Pause { pane: "%2".into() });
-        assert_eq!(n(b"%client-detached /dev/x"), Other("%client-detached /dev/x".into()));
+        assert_eq!(
+            n(b"%client-detached /dev/x"),
+            Other("%client-detached /dev/x".into())
+        );
         assert!(n(b"%window-add @3").affects_layout());
         assert!(!n(b"%output %1 x").affects_layout());
         assert!(!n(b"%sessions-changed").affects_layout());
@@ -724,7 +953,14 @@ mod tests {
         assert_eq!(ws[0].id, "@0");
         assert_eq!(ws[0].name, "ba\u{1f}sh");
         assert!(ws[0].active);
-        assert_eq!(ws[0].panes.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["%0", "%1"]);
+        assert_eq!(
+            ws[0]
+                .panes
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["%0", "%1"]
+        );
         assert_eq!(ws[0].panes[1].current_command, "vim");
         assert!(ws[0].panes[1].active);
         assert_eq!(ws[0].panes[0].width, 60);
@@ -735,7 +971,10 @@ mod tests {
     #[test]
     fn pane_state() {
         let st = parse_pane_state(b"29 7 0 0 0 1 0 0 0 0 1 0 39 40").unwrap();
-        assert_eq!((st.cursor_x, st.cursor_y, st.alternate, st.height), (29, 7, false, 40));
+        assert_eq!(
+            (st.cursor_x, st.cursor_y, st.alternate, st.height),
+            (29, 7, false, 40)
+        );
         assert!(st.cursor_visible && st.wrap && !st.cursor_keys_app);
         let st = parse_pane_state(b"0 4 1").unwrap();
         assert!(st.alternate && st.cursor_visible);
@@ -748,8 +987,15 @@ mod tests {
         let d = restore_data(&st, &[b"a".to_vec(), b"b".to_vec()], &[]);
         assert_eq!(d, b"a\r\nb\x1b[0m");
         let st = parse_pane_state(b"0 0 1 1 1 0 0 0 0 1 1 0 1 2").unwrap();
-        let d = restore_data(&st, &[b"ALT".to_vec(), vec![]], &[b"1".to_vec(), b"2".to_vec()]);
-        assert_eq!(d, b"1\r\n2\x1b[0m\x1b[?1049h\x1b[H\x1b[2JALT\r\n\x1b[0m\x1b[?1h\x1b=\x1b[?1006h\x1b[?25l");
+        let d = restore_data(
+            &st,
+            &[b"ALT".to_vec(), vec![]],
+            &[b"1".to_vec(), b"2".to_vec()],
+        );
+        assert_eq!(
+            d,
+            b"1\r\n2\x1b[0m\x1b[?1049h\x1b[H\x1b[2JALT\r\n\x1b[0m\x1b[?1h\x1b=\x1b[?1006h\x1b[?25l"
+        );
         // scroll region smaller than the pane
         let st = parse_pane_state(b"0 0 0 0 0 1 0 0 0 0 1 1 20 40").unwrap();
         assert!(restore_data(&st, &[], &[]).ends_with(b"\x1b[2;21r"));
@@ -762,12 +1008,19 @@ mod tests {
         assert!(window_name_arg("a\nb").is_none());
         assert!(window_name_arg("").is_none());
         let cmds = send_keys_commands("%3", b"ab\r", 2);
-        assert_eq!(cmds, vec!["send-keys -t %3 -H 61 62", "send-keys -t %3 -H 0d"]);
+        assert_eq!(
+            cmds,
+            vec!["send-keys -t %3 -H 61 62", "send-keys -t %3 -H 0d"]
+        );
         assert_eq!(send_keys_commands("%3", &[0u8; 2500], 1024).len(), 3);
         assert!(send_keys_commands("%3", b"", 1024).is_empty());
         assert!(is_pane_id("%12") && !is_pane_id("%") && !is_pane_id("%1;x") && !is_pane_id("@1"));
         assert!(is_window_id("@0") && !is_window_id("@a"));
-        assert!(is_valid_session("paneline-dev_1.2") && !is_valid_session("-x") && !is_valid_session("a b"));
+        assert!(
+            is_valid_session("paneline-dev_1.2")
+                && !is_valid_session("-x")
+                && !is_valid_session("a b")
+        );
         assert!(!is_valid_session("") && !is_valid_session("a;b") && !is_valid_session("a:b"));
         assert_eq!(input_bytes("a\nb", true, true), b"\x1b[200~a\rb\x1b[201~\r");
         assert_eq!(input_bytes("ls", false, false), b"ls");

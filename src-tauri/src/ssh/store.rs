@@ -13,7 +13,9 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn new(path: PathBuf) -> Self { Self { path } }
+    pub fn new(path: PathBuf) -> Self {
+        Self { path }
+    }
 
     /// All saved connections; a missing (or empty) file is an empty list.
     pub fn list(&self) -> AppResult<Vec<SavedConnection>> {
@@ -60,9 +62,17 @@ impl Store {
 
     /// Atomic replace: write a temp file next to the target, fsync, rename over it.
     fn write(&self, all: &[SavedConnection]) -> AppResult<()> {
-        let dir = self.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let dir = self
+            .path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new("."));
         std::fs::create_dir_all(dir)?;
-        let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "connections.json".into());
+        let name = self
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "connections.json".into());
         let tmp = dir.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
         let res = (|| -> AppResult<()> {
             let mut f = std::fs::File::create(&tmp)?;
@@ -108,20 +118,35 @@ mod tests {
 
         let a = store.save(conn("", "A", "a.example")).unwrap();
         assert_eq!(uuid::Uuid::parse_str(&a.id).unwrap().get_version_num(), 4);
-        let b = store.save(SavedConnection { id: "fixed".into(), name: "B".into(), target: ConnTarget::Alias { alias: "b".into() } }).unwrap();
+        let b = store
+            .save(SavedConnection {
+                id: "fixed".into(),
+                name: "B".into(),
+                target: ConnTarget::Alias { alias: "b".into() },
+            })
+            .unwrap();
         assert_eq!(store.list().unwrap().len(), 2);
 
         // Replace by id keeps position.
         store.save(conn(&a.id, "A2", "a2.example")).unwrap();
         let all = store.list().unwrap();
         assert_eq!(all.len(), 2);
-        assert_eq!((all[0].id.as_str(), all[0].name.as_str()), (a.id.as_str(), "A2"));
+        assert_eq!(
+            (all[0].id.as_str(), all[0].name.as_str()),
+            (a.id.as_str(), "A2")
+        );
         assert_eq!(all[1].target, b.target);
 
         // Persisted as a JSON array, no temp files left behind.
-        let raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&store.path).unwrap()).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&store.path).unwrap()).unwrap();
         assert!(raw.is_array());
-        assert_eq!(std::fs::read_dir(store.path.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_dir(store.path.parent().unwrap())
+                .unwrap()
+                .count(),
+            1
+        );
 
         store.delete("fixed").unwrap();
         store.delete("nope").unwrap();

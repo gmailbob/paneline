@@ -36,12 +36,14 @@
     const name = renameValue.trim();
     renaming = null;
     const w = conn.windows.find((x) => x.id === id);
-    if (w && name && name !== w.name) void app.tmux(conn, { type: "renameWindow", windowId: id, name });
+    if (w && name && name !== w.name)
+      void app.tmux(conn, { type: "renameWindow", windowId: id, name });
     app.focusComposer();
   }
 
   function select(w: WindowInfo) {
-    if (!w.active) void app.tmux(conn, { type: "selectWindow", windowId: w.id });
+    if (!w.active)
+      void app.tmux(conn, { type: "selectWindow", windowId: w.id });
     else app.focusComposer();
   }
 
@@ -66,7 +68,8 @@
     const left = tab.offsetLeft; // .tabs is the offset parent (position: relative)
     const right = left + tab.offsetWidth;
     if (left - FADE < el.scrollLeft) el.scrollLeft = Math.max(0, left - FADE);
-    else if (right + FADE > el.scrollLeft + el.clientWidth) el.scrollLeft = right + FADE - el.clientWidth;
+    else if (right + FADE > el.scrollLeft + el.clientWidth)
+      el.scrollLeft = right + FADE - el.clientWidth;
     updateFades();
   }
 
@@ -168,12 +171,19 @@
                   endingWindow = w;
                   confirmOpen = true;
                 }}
-                ondblclick={(e) => e.stopPropagation()}>✕</button
+                ondblclick={(e) => e.stopPropagation()}
               >
+                ✕
+              </button>
             {:else}
-              <ConfirmButton class="close" title="Close window (kills its panes)" confirmLabel="Close?" onconfirm={() => kill(w)}
-                >✕</ConfirmButton
+              <ConfirmButton
+                class="close"
+                title="Close window (kills its panes)"
+                confirmLabel="Close?"
+                onconfirm={() => kill(w)}
               >
+                ✕
+              </ConfirmButton>
             {/if}
           {/if}
         </div>
@@ -186,8 +196,10 @@
       aria-label="New window"
       disabled={!canAct}
       onmousedown={(e) => e.preventDefault()}
-      onclick={() => app.newWindow()}>+</button
+      onclick={() => app.newWindow()}
     >
+      +
+    </button>
   {/if}
 
   {#if win && win.panes.length > 1}
@@ -201,10 +213,13 @@
           title={`${p.title} — ${p.width}×${p.height}`}
           onmousedown={(e) => e.preventDefault()}
           onclick={() => {
-            if (!p.active) void app.tmux(conn, { type: "selectPane", paneId: p.id });
+            if (!p.active)
+              void app.tmux(conn, { type: "selectPane", paneId: p.id });
           }}
         >
-          <span class="idx">{p.index}</span><span class="pane-name">{p.currentCommand || "pane"}</span>
+          <span class="idx">{p.index}</span><span class="pane-name">
+            {p.currentCommand || "pane"}
+          </span>
         </button>
       {/each}
     </div>
@@ -282,7 +297,13 @@
     mask-image: linear-gradient(to left, transparent, #000 var(--fade));
   }
   .tabs.fade-l.fade-r {
-    mask-image: linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade),
+      #000 calc(100% - var(--fade)),
+      transparent
+    );
   }
   .tab {
     display: flex;

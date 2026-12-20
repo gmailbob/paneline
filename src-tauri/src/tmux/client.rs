@@ -13,7 +13,8 @@ use super::EventSink;
 use super::protocol::{self, Item, Notification, Parser, Reply};
 use crate::error::{AppError, AppResult};
 use crate::types::{
-    ConnStatus, ConnTarget, EV_LAYOUT, EV_OUTPUT, EV_RESTORE, EV_STATE, LayoutEvent, OutputEvent, RestoreEvent, StateEvent,
+    ConnStatus, ConnTarget, EV_LAYOUT, EV_OUTPUT, EV_RESTORE, EV_STATE, LayoutEvent, OutputEvent,
+    RestoreEvent, StateEvent,
 };
 use base64::Engine as _;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -27,7 +28,12 @@ use tokio::task::JoinHandle;
 
 pub(crate) type ConnMap = Arc<Mutex<HashMap<String, Arc<Conn>>>>;
 
-const BACKOFF: [Duration; 4] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
+const BACKOFF: [Duration; 4] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+];
 const LAYOUT_DEBOUNCE: Duration = Duration::from_millis(75);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 const DETACH_GRACE: Duration = Duration::from_secs(2);
@@ -78,7 +84,11 @@ struct PendingQ {
 
 /// Writes jobs to tmux's stdin. Registers the pending entry *before* writing, so the FIFO order
 /// of `PendingQ` is exactly the order of commands on the wire.
-async fn writer_task(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<Job>, pending: Arc<Mutex<PendingQ>>) {
+async fn writer_task(
+    mut stdin: ChildStdin,
+    mut rx: mpsc::UnboundedReceiver<Job>,
+    pending: Arc<Mutex<PendingQ>>,
+) {
     while let Some(job) = rx.recv().await {
         {
             let mut p = lock(&pending);
@@ -87,7 +97,11 @@ async fn writer_task(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<Job>
                 (job.done)(Err(CLOSED.into()));
                 continue;
             }
-            p.q.push_back(Pending { expect: job.expect, got: Vec::new(), done: job.done });
+            p.q.push_back(Pending {
+                expect: job.expect,
+                got: Vec::new(),
+                done: job.done,
+            });
         }
         let mut line = job.line;
         line.push('\n');
@@ -103,7 +117,11 @@ fn complete_reply(pending: &Mutex<PendingQ>, r: Reply) {
         let Some(front) = p.q.front_mut() else { return };
         let ok = r.ok;
         front.got.push(r);
-        if !ok || front.got.len() >= front.expect { p.q.pop_front() } else { None }
+        if !ok || front.got.len() >= front.expect {
+            p.q.pop_front()
+        } else {
+            None
+        }
     };
     if let Some(f) = finished {
         (f.done)(Ok(f.got));
@@ -126,7 +144,11 @@ fn check_replies(rs: Result<Vec<Reply>, String>, expect: usize) -> Result<Vec<Re
     let rs = rs?;
     if let Some(bad) = rs.iter().find(|r| !r.ok) {
         let t = bad.text();
-        return Err(if t.is_empty() { "tmux command failed".into() } else { t });
+        return Err(if t.is_empty() {
+            "tmux command failed".into()
+        } else {
+            t
+        });
     }
     if rs.len() < expect {
         return Err("tmux: missing reply".into());
@@ -171,15 +193,26 @@ impl Session {
         }
     }
 
-    fn submit_rx(&self, line: String, expect: usize) -> oneshot::Receiver<Result<Vec<Reply>, String>> {
+    fn submit_rx(
+        &self,
+        line: String,
+        expect: usize,
+    ) -> oneshot::Receiver<Result<Vec<Reply>, String>> {
         let (tx, rx) = oneshot::channel();
-        self.submit(line, expect, Box::new(move |r| {
-            let _ = tx.send(r);
-        }));
+        self.submit(
+            line,
+            expect,
+            Box::new(move |r| {
+                let _ = tx.send(r);
+            }),
+        );
         rx
     }
 
-    async fn wait(rx: oneshot::Receiver<Result<Vec<Reply>, String>>, expect: usize) -> AppResult<Vec<Reply>> {
+    async fn wait(
+        rx: oneshot::Receiver<Result<Vec<Reply>, String>>,
+        expect: usize,
+    ) -> AppResult<Vec<Reply>> {
         match tokio::time::timeout(COMMAND_TIMEOUT, rx).await {
             Err(_) => Err(AppError::Tmux("tmux command timed out".into())),
             Ok(Err(_)) => Err(AppError::Tmux(CLOSED.into())),
@@ -211,7 +244,15 @@ impl Session {
         if data.is_empty() || !lock(&self.state).restored.contains(&pane) {
             return; // not restored yet: this output is part of the upcoming capture
         }
-        emit(&self.sink, EV_OUTPUT, &OutputEvent { conn_id: self.conn_id.clone(), pane_id: pane, data_b64: b64(&data) });
+        emit(
+            &self.sink,
+            EV_OUTPUT,
+            &OutputEvent {
+                conn_id: self.conn_id.clone(),
+                pane_id: pane,
+                data_b64: b64(&data),
+            },
+        );
     }
 
     /// Snapshot windows/panes, emit EV_LAYOUT, then restore panes not restored yet in this attach.
@@ -222,73 +263,99 @@ impl Session {
             protocol::quote(&protocol::panes_format())
         );
         let me = Arc::clone(self);
-        self.submit(line, 2, Box::new(move |r| {
-            let Ok(rs) = check_replies(r, 2) else { return };
-            let (session_name, windows) = protocol::build_layout(&rs[0].lines, &rs[1].lines);
-            let panes: HashSet<String> = windows.iter().flat_map(|w| w.panes.iter().map(|p| p.id.clone())).collect();
-            let ev = LayoutEvent { conn_id: me.conn_id.clone(), session_name, windows };
-            let value = serde_json::to_value(&ev).ok();
-            let (todo, changed) = {
-                let mut st = lock(&me.state);
-                let changed = value.is_none() || st.last_layout != value;
-                st.last_layout = value.clone();
-                st.restored.retain(|p| panes.contains(p));
-                st.restoring.retain(|p| panes.contains(p));
-                let mut v: Vec<String> =
-                    panes.iter().filter(|p| !st.restored.contains(*p) && !st.restoring.contains(*p)).cloned().collect();
-                v.sort();
-                (v, changed)
-            };
-            if changed {
-                match value {
-                    Some(v) => me.sink.emit(EV_LAYOUT, v),
-                    None => emit(&me.sink, EV_LAYOUT, &ev),
+        self.submit(
+            line,
+            2,
+            Box::new(move |r| {
+                let Ok(rs) = check_replies(r, 2) else { return };
+                let (session_name, windows) = protocol::build_layout(&rs[0].lines, &rs[1].lines);
+                let panes: HashSet<String> = windows
+                    .iter()
+                    .flat_map(|w| w.panes.iter().map(|p| p.id.clone()))
+                    .collect();
+                let ev = LayoutEvent {
+                    conn_id: me.conn_id.clone(),
+                    session_name,
+                    windows,
+                };
+                let value = serde_json::to_value(&ev).ok();
+                let (todo, changed) = {
+                    let mut st = lock(&me.state);
+                    let changed = value.is_none() || st.last_layout != value;
+                    st.last_layout = value.clone();
+                    st.restored.retain(|p| panes.contains(p));
+                    st.restoring.retain(|p| panes.contains(p));
+                    let mut v: Vec<String> = panes
+                        .iter()
+                        .filter(|p| !st.restored.contains(*p) && !st.restoring.contains(*p))
+                        .cloned()
+                        .collect();
+                    v.sort();
+                    (v, changed)
+                };
+                if changed {
+                    match value {
+                        Some(v) => me.sink.emit(EV_LAYOUT, v),
+                        None => emit(&me.sink, EV_LAYOUT, &ev),
+                    }
                 }
-            }
-            for p in todo {
-                me.restore(p, None);
-            }
-        }));
+                for p in todo {
+                    me.restore(p, None);
+                }
+            }),
+        );
     }
 
     /// One line, three commands, executed atomically by tmux (no pane output in between):
     /// pane state (cursor, modes), visible screen (+ history), saved normal screen (if alternate).
-    pub(crate) fn restore(self: &Arc<Self>, pane: String, notify: Option<oneshot::Sender<Result<(), String>>>) {
+    pub(crate) fn restore(
+        self: &Arc<Self>,
+        pane: String,
+        notify: Option<oneshot::Sender<Result<(), String>>>,
+    ) {
         let line = format!(
             "display -p -t {pane} {} ; capture-pane -p -e -N -t {pane} -S -{HISTORY_LINES} ; capture-pane -p -e -N -a -q -t {pane}",
             protocol::quote(&protocol::pane_state_format())
         );
         lock(&self.state).restoring.insert(pane.clone());
         let me = Arc::clone(self);
-        self.submit(line, 3, Box::new(move |r| {
-            let result = check_replies(r, 3).and_then(|rs| {
-                let st = rs[0].lines.first().and_then(|l| protocol::parse_pane_state(l)).ok_or("tmux: bad pane state")?;
-                let data = protocol::restore_data(&st, &rs[1].lines, &rs[2].lines);
-                emit(
-                    &me.sink,
-                    EV_RESTORE,
-                    &RestoreEvent {
-                        conn_id: me.conn_id.clone(),
-                        pane_id: pane.clone(),
-                        data_b64: b64(&data),
-                        cursor_x: st.cursor_x,
-                        cursor_y: st.cursor_y,
-                        alternate: st.alternate,
-                    },
-                );
-                Ok(())
-            });
-            {
-                let mut s = lock(&me.state);
-                s.restoring.remove(&pane);
-                if result.is_ok() {
-                    s.restored.insert(pane);
+        self.submit(
+            line,
+            3,
+            Box::new(move |r| {
+                let result = check_replies(r, 3).and_then(|rs| {
+                    let st = rs[0]
+                        .lines
+                        .first()
+                        .and_then(|l| protocol::parse_pane_state(l))
+                        .ok_or("tmux: bad pane state")?;
+                    let data = protocol::restore_data(&st, &rs[1].lines, &rs[2].lines);
+                    emit(
+                        &me.sink,
+                        EV_RESTORE,
+                        &RestoreEvent {
+                            conn_id: me.conn_id.clone(),
+                            pane_id: pane.clone(),
+                            data_b64: b64(&data),
+                            cursor_x: st.cursor_x,
+                            cursor_y: st.cursor_y,
+                            alternate: st.alternate,
+                        },
+                    );
+                    Ok(())
+                });
+                {
+                    let mut s = lock(&me.state);
+                    s.restoring.remove(&pane);
+                    if result.is_ok() {
+                        s.restored.insert(pane);
+                    }
                 }
-            }
-            if let Some(n) = notify {
-                let _ = n.send(result);
-            }
-        }));
+                if let Some(n) = notify {
+                    let _ = n.send(result);
+                }
+            }),
+        );
     }
 }
 
@@ -328,8 +395,17 @@ struct Outcome {
 }
 
 /// Run one ssh + `tmux -C` process until it exits or `stop` is set.
-async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch::Receiver<bool>) -> Outcome {
-    let fail = |m: String| Outcome { attached: false, healthy: false, tmux_exit: false, message: m };
+async fn run_session(
+    conn: &Arc<Conn>,
+    target: &ConnTarget,
+    stop_rx: &mut watch::Receiver<bool>,
+) -> Outcome {
+    let fail = |m: String| Outcome {
+        attached: false,
+        healthy: false,
+        tmux_exit: false,
+        message: m,
+    };
     if *stop_rx.borrow_and_update() {
         return fail("stopped".into());
     }
@@ -340,12 +416,16 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
         Ok(c) => c,
         Err(e) => return fail(e.to_string()),
     };
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return fail(format!("failed to start ssh: {e}")),
     };
-    let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+    let (Some(stdin), Some(stdout), Some(mut stderr)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
         let _ = child.start_kill();
         return fail("failed to start ssh: no pipes".into());
     };
@@ -431,10 +511,15 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
                 // flags 0 after attach: a hook's command (e.g. `set-hook after-new-window`), not ours.
             }
             Some(Item::Notify(n)) => match n {
-                Notification::Output { pane, data } | Notification::ExtendedOutput { pane, data } => sess.on_output(pane, data),
+                Notification::Output { pane, data }
+                | Notification::ExtendedOutput { pane, data } => sess.on_output(pane, data),
                 Notification::Exit { reason } => exit_reason = Some(reason.unwrap_or_default()),
                 Notification::Pause { pane } if protocol::is_pane_id(&pane) => {
-                    sess.submit(format!("refresh-client -A '{pane}:continue'"), 1, Box::new(|_| {}));
+                    sess.submit(
+                        format!("refresh-client -A '{pane}:continue'"),
+                        1,
+                        Box::new(|_| {}),
+                    );
                 }
                 n if n.affects_layout() => sess.kick_layout(),
                 _ => {}
@@ -469,7 +554,8 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
     } else if let Some(r) = exit_reason.as_deref() {
         // before stderr, which may only hold ssh warnings ("Permanently added ... to known hosts")
         if r.is_empty() {
-            "the tmux session ended (closed or killed on the server) or was detached elsewhere".to_string()
+            "the tmux session ended (closed or killed on the server) or was detached elsewhere"
+                .to_string()
         } else {
             format!("tmux exited: {r}")
         }
@@ -481,7 +567,12 @@ async fn run_session(conn: &Arc<Conn>, target: &ConnTarget, stop_rx: &mut watch:
         CLOSED.to_string()
     };
     let healthy = attached_at.is_some_and(|t| t.elapsed() >= HEALTHY);
-    Outcome { attached, healthy, tmux_exit: attached && exit_reason.as_deref() == Some(""), message }
+    Outcome {
+        attached,
+        healthy,
+        tmux_exit: attached && exit_reason.as_deref() == Some(""),
+        message,
+    }
 }
 
 // ---------- connection (survives reconnects) ----------
@@ -510,12 +601,22 @@ impl Conn {
     }
 
     fn emit_state(&self, status: ConnStatus, message: Option<String>) {
-        emit(&self.sink, EV_STATE, &StateEvent { conn_id: self.id.clone(), status, message });
+        emit(
+            &self.sink,
+            EV_STATE,
+            &StateEvent {
+                conn_id: self.id.clone(),
+                status,
+                message,
+            },
+        );
     }
 
     /// The attached session, or NotConnected while connecting/reconnecting.
     pub(crate) fn live(&self) -> AppResult<Arc<Session>> {
-        lock(&self.live).clone().ok_or_else(|| AppError::NotConnected(format!("{} (not attached)", self.id)))
+        lock(&self.live)
+            .clone()
+            .ok_or_else(|| AppError::NotConnected(format!("{} (not attached)", self.id)))
     }
 
     pub(crate) async fn exec_lines(&self, lines: Vec<String>) -> AppResult<()> {
@@ -524,7 +625,8 @@ impl Conn {
 
     pub(crate) async fn send_bytes(&self, pane: &str, data: &[u8]) -> AppResult<()> {
         let s = self.live()?;
-        s.exec_all(protocol::send_keys_commands(pane, data, SEND_KEYS_CHUNK)).await
+        s.exec_all(protocol::send_keys_commands(pane, data, SEND_KEYS_CHUNK))
+            .await
     }
 
     /// Remembers the size (re-sent on every attach); applies it now if attached.
@@ -597,12 +699,27 @@ mod tests {
     use super::*;
 
     fn reply(num: u64, ok: bool, body: &str) -> Reply {
-        Reply { num, ok, flags: 1, lines: if body.is_empty() { vec![] } else { vec![body.as_bytes().to_vec()] } }
+        Reply {
+            num,
+            ok,
+            flags: 1,
+            lines: if body.is_empty() {
+                vec![]
+            } else {
+                vec![body.as_bytes().to_vec()]
+            },
+        }
     }
 
     fn push(q: &Mutex<PendingQ>, expect: usize) -> oneshot::Receiver<Result<Vec<Reply>, String>> {
         let (tx, rx) = oneshot::channel();
-        lock(q).q.push_back(Pending { expect, got: vec![], done: Box::new(move |r| { let _ = tx.send(r); }) });
+        lock(q).q.push_back(Pending {
+            expect,
+            got: vec![],
+            done: Box::new(move |r| {
+                let _ = tx.send(r);
+            }),
+        });
         rx
     }
 
@@ -635,13 +752,24 @@ mod tests {
         fail_all(&q);
         assert_eq!(a.try_recv().unwrap().unwrap_err(), CLOSED);
         assert!(lock(&q).closed);
-        assert_eq!(check_replies(Ok(vec![]), 1).unwrap_err(), "tmux: missing reply");
+        assert_eq!(
+            check_replies(Ok(vec![]), 1).unwrap_err(),
+            "tmux: missing reply"
+        );
     }
 
     #[test]
     fn only_command_lines_are_sent() {
         assert!(is_command_line("display -p x"));
-        for l in ["", "   ", "# comment", " display -p x", "a\nb", "send-keys x\r", "%begin"] {
+        for l in [
+            "",
+            "   ",
+            "# comment",
+            " display -p x",
+            "a\nb",
+            "send-keys x\r",
+            "%begin",
+        ] {
             assert!(!is_command_line(l), "{l:?}");
         }
     }

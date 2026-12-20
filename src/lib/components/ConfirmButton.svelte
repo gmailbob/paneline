@@ -9,7 +9,13 @@
     confirmLabel = "Confirm?",
     class: cls = "",
     children,
-  }: { onconfirm: () => void; title: string; confirmLabel?: string; class?: string; children: Snippet } = $props();
+  }: {
+    onconfirm: () => void;
+    title: string;
+    confirmLabel?: string;
+    class?: string;
+    children: Snippet;
+  } = $props();
 
   let armed = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;

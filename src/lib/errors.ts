@@ -2,7 +2,15 @@
 // Pure functions: no store or DOM access (unit-testable, used by ErrorView).
 import type { ConnTarget } from "./api";
 
-export type ErrorKind = "empty" | "paneline" | "noCommands" | "auth" | "dns" | "refused" | "timeout" | "unknown";
+export type ErrorKind =
+  | "empty"
+  | "paneline"
+  | "noCommands"
+  | "auth"
+  | "dns"
+  | "refused"
+  | "timeout"
+  | "unknown";
 
 export interface ExplainedError {
   kind: ErrorKind;
@@ -53,21 +61,37 @@ export function sshCommand(target: ConnTarget | null | undefined): string {
   return parts.join(" ");
 }
 
-export function explainError(text: string | null | undefined, opts: ExplainOptions = {}): ExplainedError {
+export function explainError(
+  text: string | null | undefined,
+  opts: ExplainOptions = {},
+): ExplainedError {
   const raw = (text ?? "").trim();
-  if (!raw) return { kind: "empty", summary: "ssh exited without an error message.", details: "" };
+  if (!raw)
+    return {
+      kind: "empty",
+      summary: "ssh exited without an error message.",
+      details: "",
+    };
   const details = stripScripts(raw);
 
   // Paneline's own messages from the remote preamble ("Paneline: tmux … too old").
   const lines = details.split("\n");
   const own = lines.findIndex((l) => /^Paneline: /.test(l.trim()));
   if (own >= 0) {
-    const rest = lines.filter((_, i) => i !== own).join("\n").trim();
+    const rest = lines
+      .filter((_, i) => i !== own)
+      .join("\n")
+      .trim();
     return { kind: "paneline", summary: lines[own].trim(), details: rest };
   }
   if (NO_COMMANDS.test(raw)) {
-    const summary = "This host doesn’t run commands — it may be a git-only SSH server.";
-    return { kind: "noCommands", summary: opts.canHide ? `${summary} Hide it from the list?` : summary, details };
+    const summary =
+      "This host doesn’t run commands — it may be a git-only SSH server.";
+    return {
+      kind: "noCommands",
+      summary: opts.canHide ? `${summary} Hide it from the list?` : summary,
+      details,
+    };
   }
   if (/Permission denied \(publickey/i.test(raw))
     return {
@@ -75,10 +99,16 @@ export function explainError(text: string | null | undefined, opts: ExplainOptio
       summary: `ssh couldn’t authenticate (no accepted key). Check that \`${sshCommand(opts.target)}\` works in your terminal.`,
       details,
     };
-  if (/Could not resolve hostname/i.test(raw)) return { kind: "dns", summary: "Host name not found.", details };
+  if (/Could not resolve hostname/i.test(raw))
+    return { kind: "dns", summary: "Host name not found.", details };
   if (/Connection refused/i.test(raw))
-    return { kind: "refused", summary: "The host refused the connection (is sshd running?).", details };
-  if (/timed out/i.test(raw)) return { kind: "timeout", summary: "No response from the host.", details };
+    return {
+      kind: "refused",
+      summary: "The host refused the connection (is sshd running?).",
+      details,
+    };
+  if (/timed out/i.test(raw))
+    return { kind: "timeout", summary: "No response from the host.", details };
   return { kind: "unknown", summary: "ssh failed", details };
 }
 

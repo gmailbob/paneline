@@ -12,7 +12,12 @@ pub async fn list_hosts(state: State<'_, AppState>) -> AppResult<Vec<HostEntry>>
         _ => vec![],
     };
     for s in state.store.list()? {
-        out.push(HostEntry { id: s.id, name: s.name, source: HostSource::Saved, target: s.target });
+        out.push(HostEntry {
+            id: s.id,
+            name: s.name,
+            source: HostSource::Saved,
+            target: s.target,
+        });
     }
     Ok(out)
 }
@@ -28,7 +33,10 @@ pub fn parse_ssh_command(cmdline: String) -> AppResult<ConnTarget> {
 }
 
 #[tauri::command]
-pub fn save_connection(state: State<'_, AppState>, conn: SavedConnection) -> AppResult<SavedConnection> {
+pub fn save_connection(
+    state: State<'_, AppState>,
+    conn: SavedConnection,
+) -> AppResult<SavedConnection> {
     state.store.save(conn)
 }
 
@@ -43,8 +51,14 @@ pub async fn test_connection(target: ConnTarget) -> AppResult<TestResult> {
 }
 
 #[tauri::command]
-pub async fn connect(state: State<'_, AppState>, target: ConnTarget, session: Option<String>) -> AppResult<String> {
-    let session = session.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| crate::tmux::DEFAULT_SESSION.into());
+pub async fn connect(
+    state: State<'_, AppState>,
+    target: ConnTarget,
+    session: Option<String>,
+) -> AppResult<String> {
+    let session = session
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| crate::tmux::DEFAULT_SESSION.into());
     state.tmux.connect(target, session).await
 }
 
@@ -54,27 +68,55 @@ pub async fn disconnect(state: State<'_, AppState>, conn_id: String) -> AppResul
 }
 
 #[tauri::command]
-pub async fn send_input(state: State<'_, AppState>, conn_id: String, pane_id: String, text: String, bracketed: bool, submit: bool) -> AppResult<()> {
-    state.tmux.send_input(&conn_id, &pane_id, &text, bracketed, submit).await
+pub async fn send_input(
+    state: State<'_, AppState>,
+    conn_id: String,
+    pane_id: String,
+    text: String,
+    bracketed: bool,
+    submit: bool,
+) -> AppResult<()> {
+    state
+        .tmux
+        .send_input(&conn_id, &pane_id, &text, bracketed, submit)
+        .await
 }
 
 #[tauri::command]
-pub async fn send_raw(state: State<'_, AppState>, conn_id: String, pane_id: String, data: String) -> AppResult<()> {
+pub async fn send_raw(
+    state: State<'_, AppState>,
+    conn_id: String,
+    pane_id: String,
+    data: String,
+) -> AppResult<()> {
     state.tmux.send_raw(&conn_id, &pane_id, &data).await
 }
 
 #[tauri::command]
-pub async fn resize(state: State<'_, AppState>, conn_id: String, cols: u16, rows: u16) -> AppResult<()> {
+pub async fn resize(
+    state: State<'_, AppState>,
+    conn_id: String,
+    cols: u16,
+    rows: u16,
+) -> AppResult<()> {
     state.tmux.resize(&conn_id, cols, rows).await
 }
 
 #[tauri::command]
-pub async fn tmux_action(state: State<'_, AppState>, conn_id: String, action: TmuxAction) -> AppResult<()> {
+pub async fn tmux_action(
+    state: State<'_, AppState>,
+    conn_id: String,
+    action: TmuxAction,
+) -> AppResult<()> {
     state.tmux.action(&conn_id, action).await
 }
 
 #[tauri::command]
-pub async fn request_restore(state: State<'_, AppState>, conn_id: String, pane_id: String) -> AppResult<()> {
+pub async fn request_restore(
+    state: State<'_, AppState>,
+    conn_id: String,
+    pane_id: String,
+) -> AppResult<()> {
     state.tmux.request_restore(&conn_id, &pane_id).await
 }
 
@@ -95,21 +137,37 @@ pub fn get_settings(state: State<'_, AppState>) -> AppResult<crate::settings::Se
 
 /// Hide or unhide a host in the sidebar. Returns the updated settings.
 #[tauri::command]
-pub fn set_host_hidden(state: State<'_, AppState>, id: String, hidden: bool) -> AppResult<crate::settings::Settings> {
-    state.settings.update(|s| crate::settings::set_hidden(s, &id, hidden))
+pub fn set_host_hidden(
+    state: State<'_, AppState>,
+    id: String,
+    hidden: bool,
+) -> AppResult<crate::settings::Settings> {
+    state
+        .settings
+        .update(|s| crate::settings::set_hidden(s, &id, hidden))
 }
 
 /// Remember that a host connected / listed sessions successfully. Returns the updated settings.
 #[tauri::command]
-pub fn mark_host_working(state: State<'_, AppState>, id: String) -> AppResult<crate::settings::Settings> {
-    state.settings.update(|s| crate::settings::mark_working(s, &id))
+pub fn mark_host_working(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<crate::settings::Settings> {
+    state
+        .settings
+        .update(|s| crate::settings::mark_working(s, &id))
 }
 
 /// Pick the terminal colour preset (None = default). Returns the updated settings.
 #[tauri::command]
-pub fn set_terminal_theme(state: State<'_, AppState>, id: Option<String>) -> AppResult<crate::settings::Settings> {
+pub fn set_terminal_theme(
+    state: State<'_, AppState>,
+    id: Option<String>,
+) -> AppResult<crate::settings::Settings> {
     if let Some(t) = id.as_ref().filter(|t| !crate::settings::valid_theme_id(t)) {
-        return Err(crate::error::AppError::Invalid(format!("bad theme id: {t:?}")));
+        return Err(crate::error::AppError::Invalid(format!(
+            "bad theme id: {t:?}"
+        )));
     }
     state.settings.update(|s| s.terminal_theme = id)
 }
@@ -117,12 +175,23 @@ pub fn set_terminal_theme(state: State<'_, AppState>, id: Option<String>) -> App
 /// Pick the terminal font (None = system monospace) and size (None = default). Returns the
 /// updated settings.
 #[tauri::command]
-pub fn set_terminal_font(state: State<'_, AppState>, font: Option<String>, size: Option<u8>) -> AppResult<crate::settings::Settings> {
-    if let Some(f) = font.as_ref().filter(|f| !crate::settings::valid_theme_id(f)) {
-        return Err(crate::error::AppError::Invalid(format!("bad font id: {f:?}")));
+pub fn set_terminal_font(
+    state: State<'_, AppState>,
+    font: Option<String>,
+    size: Option<u8>,
+) -> AppResult<crate::settings::Settings> {
+    if let Some(f) = font
+        .as_ref()
+        .filter(|f| !crate::settings::valid_theme_id(f))
+    {
+        return Err(crate::error::AppError::Invalid(format!(
+            "bad font id: {f:?}"
+        )));
     }
     if let Some(n) = size.filter(|n| !crate::settings::FONT_SIZES.contains(n)) {
-        return Err(crate::error::AppError::Invalid(format!("font size {n} out of range")));
+        return Err(crate::error::AppError::Invalid(format!(
+            "font size {n} out of range"
+        )));
     }
     state.settings.update(|s| {
         s.terminal_font = font;
