@@ -147,6 +147,18 @@ pub fn set_host_hidden(
         .update(|s| crate::settings::set_hidden(s, &id, hidden))
 }
 
+/// Mute or unmute a host's notifications (bell / OSC 9 / 777). Returns the updated settings.
+#[tauri::command]
+pub fn set_host_muted(
+    state: State<'_, AppState>,
+    id: String,
+    muted: bool,
+) -> AppResult<crate::settings::Settings> {
+    state
+        .settings
+        .update(|s| crate::settings::set_muted(s, &id, muted))
+}
+
 /// Remember that a host connected / listed sessions successfully. Returns the updated settings.
 #[tauri::command]
 pub fn mark_host_working(

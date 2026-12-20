@@ -99,6 +99,7 @@ class AppStore {
   hostsLoaded = $state(false);
   settings = $state<Settings>({
     hiddenHosts: [],
+    mutedHosts: [],
     workingHosts: [],
     terminalTheme: null,
     terminalFont: null,
@@ -140,6 +141,7 @@ class AppStore {
   /** Settings as last confirmed by the backend, and the fields with a write in flight. */
   private saved: Settings = {
     hiddenHosts: [],
+    mutedHosts: [],
     workingHosts: [],
     terminalTheme: null,
     terminalFont: null,
@@ -206,7 +208,8 @@ class AppStore {
     if (alerts.length > 0) {
       if (onScreen && this.appActive) return;
       if (this.attention[k] !== "bell") this.attention[k] = "bell";
-      this.notifyAlert(c, w.name, pk, alerts[alerts.length - 1]);
+      if (!this.isMuted(c.hostId))
+        this.notifyAlert(c, w.name, pk, alerts[alerts.length - 1]);
     } else if (!onScreen && !this.attention[k]) {
       this.attention[k] = "output";
     }
@@ -280,10 +283,12 @@ class AppStore {
         const k = `${c.uid}:${w.id}`;
         if (untrack(() => this.attention[k])) delete this.attention[k];
       });
-      // Dock badge: windows that asked for attention.
+      // Dock badge: windows that asked for attention (muted hosts don't count).
       $effect(() => {
         const live = new Set(
-          this.conns.flatMap((c) => c.windows.map((w) => `${c.uid}:${w.id}`)),
+          this.conns
+            .filter((c) => !this.isMuted(c.hostId))
+            .flatMap((c) => c.windows.map((w) => `${c.uid}:${w.id}`)),
         );
         const n = Object.entries(this.attention).filter(
           ([k, v]) => v === "bell" && live.has(k),
@@ -473,6 +478,27 @@ class AppStore {
       this.settings.hiddenHosts = before;
       this.flash(
         `Couldn’t ${hidden ? "hide" : "unhide"} the host: ${errText(e)}`,
+      );
+    }
+  }
+
+  isMuted(id: string): boolean {
+    return this.settings.mutedHosts.includes(id);
+  }
+
+  /** Per-host notification mute (no macOS notifications, no Dock badge; tab dots stay). */
+  async setMuted(id: string, muted: boolean): Promise<void> {
+    if (this.isMuted(id) === muted) return;
+    const before = this.settings.mutedHosts;
+    this.settings.mutedHosts = muted
+      ? [...before, id]
+      : before.filter((x) => x !== id);
+    try {
+      this.adopt(await api.setHostMuted(id, muted));
+    } catch (e) {
+      this.settings.mutedHosts = before;
+      this.flash(
+        `Couldn’t ${muted ? "mute" : "unmute"} the host: ${errText(e)}`,
       );
     }
   }

@@ -59,6 +59,7 @@ pub fn run() {
             commands::kill_session,
             commands::get_settings,
             commands::set_host_hidden,
+            commands::set_host_muted,
             commands::mark_host_working,
             commands::set_terminal_theme,
             commands::set_terminal_font,

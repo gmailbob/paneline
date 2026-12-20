@@ -54,6 +54,8 @@ export interface SessionInfo {
 /** Per-Mac settings (<app config dir>/settings.json). Host ids are HostEntry.id. */
 export interface Settings {
   hiddenHosts: string[];
+  /** Hosts that post no macOS notifications / Dock badge. */
+  mutedHosts: string[];
   workingHosts: string[];
   terminalTheme: string | null;
   /** Terminal font id (see fonts.ts); null = system monospace. */
@@ -129,6 +131,8 @@ export const api = {
   killSession: (target: ConnTarget, name: string) =>
     invoke<void>("kill_session", { target, name }),
   getSettings: () => invoke<Settings>("get_settings"),
+  setHostMuted: (id: string, muted: boolean) =>
+    invoke<Settings>("set_host_muted", { id, muted }),
   setHostHidden: (id: string, hidden: boolean) =>
     invoke<Settings>("set_host_hidden", { id, hidden }),
   markHostWorking: (id: string) =>

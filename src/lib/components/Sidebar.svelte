@@ -63,6 +63,12 @@
         label: hidden ? "Unhide host" : "Hide host",
         onselect: () => void app.setHidden(h.id, !hidden),
       },
+      {
+        label: app.isMuted(h.id)
+          ? "Unmute notifications"
+          : "Mute notifications",
+        onselect: () => void app.setMuted(h.id, !app.isMuted(h.id)),
+      },
     ];
     if (h.source === "saved")
       items.push({
@@ -112,6 +118,26 @@
         <span class="badge ssh" aria-hidden="true">&gt;_</span>
       {/if}
       <span class="name">{h.name}</span>
+      {#if app.isMuted(h.id)}
+        <svg
+          class="muted"
+          width="12"
+          height="12"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          role="img"
+          aria-label="Notifications muted"
+        >
+          <title>Notifications muted</title>
+          <path d="M4.5 6.5a3.5 3.5 0 0 1 6.2-2.2M11.5 7v2.5l1.5 2H5.5" />
+          <path d="M6.8 13.5a1.4 1.4 0 0 0 2.4 0" />
+          <path d="M2.5 2.5l11 11" />
+        </svg>
+      {/if}
       {#if hidden}
         <button
           type="button"
@@ -433,6 +459,10 @@
     color: var(--text-3);
     font-family: var(--mono);
     font-size: 11px;
+  }
+  .muted {
+    flex: none;
+    color: var(--text-3);
   }
   /* Attention marks: grey = new output, amber = bell / notification. */
   .att {

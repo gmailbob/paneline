@@ -10,6 +10,8 @@ use std::sync::Mutex;
 pub struct Settings {
     /// Host ids (`HostEntry.id`) hidden from the main host list.
     pub hidden_hosts: Vec<String>,
+    /// Host ids whose bells / notifications post no macOS notification and no Dock badge.
+    pub muted_hosts: Vec<String>,
     /// Host ids that have connected or answered a session listing at least once; only these
     /// get an automatic session listing when opened.
     pub working_hosts: Vec<String>,
@@ -74,6 +76,10 @@ pub fn set_hidden(s: &mut Settings, id: &str, hidden: bool) {
     set_member(&mut s.hidden_hosts, id, hidden);
 }
 
+pub fn set_muted(s: &mut Settings, id: &str, muted: bool) {
+    set_member(&mut s.muted_hosts, id, muted);
+}
+
 pub fn mark_working(s: &mut Settings, id: &str) {
     if !s.working_hosts.iter().any(|x| x == id) {
         s.working_hosts.push(id.to_string());
@@ -109,6 +115,8 @@ mod tests {
         .unwrap();
         let s = st.get().unwrap();
         assert_eq!(s.hidden_hosts, vec!["cfg:git.example.com"]);
+        st.update(|s| set_muted(s, "cfg:c8gn", true)).unwrap();
+        assert_eq!(st.get().unwrap().muted_hosts, vec!["cfg:c8gn"]);
         assert_eq!(s.working_hosts, vec!["cfg:c8gn"]);
         st.update(|s| set_hidden(s, "cfg:git.example.com", false))
             .unwrap();

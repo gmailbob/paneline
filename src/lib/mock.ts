@@ -192,6 +192,7 @@ export function createMockBackend(): { api: Api; events: Events } {
       : new URLSearchParams(location.search).get("mockTheme");
   let settings: Settings = {
     hiddenHosts: [`ssh:${GIT_HIDDEN}`],
+    mutedHosts: [],
     workingHosts: ["ssh:devbox"],
     terminalTheme: savedTheme,
     terminalFont: null,
@@ -200,6 +201,7 @@ export function createMockBackend(): { api: Api; events: Events } {
   const copySettings = (): Settings => ({
     ...settings,
     hiddenHosts: [...settings.hiddenHosts],
+    mutedHosts: [...settings.mutedHosts],
     workingHosts: [...settings.workingHosts],
   });
   const isGit = (t: ConnTarget) =>
@@ -580,6 +582,12 @@ export function createMockBackend(): { api: Api; events: Events } {
       });
     },
     getSettings: async () => copySettings(),
+    setHostMuted: async (id: string, muted: boolean) => {
+      await delay(40);
+      const rest = settings.mutedHosts.filter((x) => x !== id);
+      settings = { ...settings, mutedHosts: muted ? [...rest, id] : rest };
+      return copySettings();
+    },
     setHostHidden: async (id: string, hidden: boolean) => {
       await delay(40);
       const rest = settings.hiddenHosts.filter((x) => x !== id);
