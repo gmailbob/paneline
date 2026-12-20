@@ -249,14 +249,14 @@
     padding: 32px;
     text-align: center;
   }
-  /* Terminal app icon on Ubuntu's aubergine terminal background, prompt in the top-left. */
+  /* The app icon's look: blue gradient tile, prompt in the top-left. */
   .empty-mark {
     box-sizing: border-box;
     width: 44px;
     height: 44px;
     margin-bottom: 8px;
     padding: 6px 0 0 7px;
-    border: 1px solid #2a0820;
+    border: 1px solid #2a5bd0;
     border-radius: 10px;
     display: grid;
     place-items: start;
@@ -266,10 +266,10 @@
     line-height: 1;
     letter-spacing: -0.06em;
     color: #ffffff;
-    background: linear-gradient(180deg, #5e2750 0%, #300a24 100%);
+    background: linear-gradient(150deg, #4e8dff 0%, #3065e1 100%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.16),
-      0 2px 6px rgba(48, 10, 36, 0.22);
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 2px 6px rgba(48, 101, 225, 0.22);
   }
   .empty h1 {
     margin: 0;

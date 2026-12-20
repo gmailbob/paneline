@@ -369,16 +369,15 @@
     line-height: 1;
     letter-spacing: -0.02em;
   }
-  /* A tiny terminal app icon: Ubuntu aubergine (a lighter cut than the empty-state icon so it
-     sits well on the light sidebar), prompt top-left. */
+  /* A tiny copy of the app icon: its blue gradient, prompt in the top-left. */
   .badge.ssh {
     place-items: start;
     padding: 2px 0 0 2.5px;
-    border-color: #4a1d40;
-    background: linear-gradient(180deg, #8a4a7d 0%, #5e2750 100%);
-    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.25);
+    border-color: #2a5bd0;
+    background: linear-gradient(150deg, #4e8dff 0%, #3065e1 100%);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.3);
     color: #ffffff;
-    text-shadow: 0 0.5px 0 rgba(48, 10, 36, 0.4);
+    text-shadow: 0 0.5px 0 rgba(16, 40, 110, 0.35);
     font-size: 8px;
     letter-spacing: -0.06em;
   }
