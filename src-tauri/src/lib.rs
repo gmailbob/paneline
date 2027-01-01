@@ -9,7 +9,10 @@ mod tray;
 pub mod types;
 
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{Manager as _, RunEvent, WindowEvent};
+/// How long quitting may wait for the servers to confirm that we detached.
+const QUIT_GRACE: Duration = Duration::from_secs(3);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -73,6 +76,12 @@ pub fn run() {
             // Dock icon clicked while the window is hidden.
             RunEvent::Reopen { .. } => tray::show_main(app),
             RunEvent::ExitRequested { .. } => tray::set_quitting(),
+            RunEvent::Exit => {
+                let state = app.state::<state::AppState>();
+                let _ = tauri::async_runtime::block_on(async {
+                    tokio::time::timeout(QUIT_GRACE, state.tmux.disconnect_all()).await
+                });
+            }
             _ => {}
         });
 }

@@ -95,6 +95,23 @@ impl Manager {
         Ok(())
     }
 
+    /// Detach from every session (the app is quitting), so no client of ours stays attached on
+    /// a server. Takes up to `stop`'s own limits; the caller bounds the total.
+    pub async fn disconnect_all(&self) {
+        let conns: Vec<Arc<client::Conn>> = self
+            .conns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        let mut stops = tokio::task::JoinSet::new();
+        for c in conns {
+            stops.spawn(async move { c.stop().await });
+        }
+        while stops.join_next().await.is_some() {}
+    }
+
     /// Send composed text to a pane.
     /// `bracketed` = deliver as a paste: via a tmux buffer and `paste-buffer -p`, so tmux
     /// adds bracketed-paste markers only when the pane's program enabled them (the UI

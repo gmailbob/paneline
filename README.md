@@ -42,9 +42,15 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
 6. The quick keys (Esc, ^C, Tab, ↑ ↓ ← →, ⌫ delete, ⌦ forward delete, 1, 2, 3, ⏎) answer
    menus such as Claude Code's permission prompts and edit the remote line without leaving
    the input line.
+7. Some programs (Codex, for example) take over the mouse. While the input line is in use,
+   dragging still selects text and the wheel scrolls the program; in raw mode the program gets
+   the whole mouse.
 
 Shortcuts: `Cmd+T` new window, `Cmd+1…9` select window, `Cmd+K` focus the input line (also
 leaves raw mode).
+
+If the same session is also open somewhere else, its size follows Paneline when you resize the
+window or come back to it.
 
 If the connection drops, Paneline reconnects by itself (1, 2, 5, 10 s backoff), re-attaches and
 redraws every pane.
@@ -81,7 +87,7 @@ npm run check                                                 # (repo root) Svel
   in a terminal (or use ssh-agent) first.
 - Closing the window doesn't quit: Paneline keeps running, and stays connected, in the Dock and
   the menu bar (the `>_` icon shows how many connections are up). Click the Dock icon or "Show
-  Paneline" to bring it back; ⌘Q or "Quit Paneline" quits.
+  Paneline" to bring it back; ⌘Q or "Quit Paneline" quits and detaches from every session.
 - Background windows get a dot on their tab (and their connection in the sidebar): grey for new
   output, amber when a program rings the bell or sends a notification (OSC 9 / OSC 777). An
   amber one also posts a macOS notification and counts on the Dock badge. For Claude Code, pick

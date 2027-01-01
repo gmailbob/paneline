@@ -1,7 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api } from "$lib/backend";
-  import { activePane, app, errText, type Conn } from "$lib/stores/app.svelte";
+  import {
+    activePane,
+    activeWindow,
+    app,
+    errText,
+    type Conn,
+  } from "$lib/stores/app.svelte";
   import { terminals } from "$lib/terminals";
 
   let { conn }: { conn: Conn } = $props();
@@ -16,8 +22,12 @@
   // the connecting / waiting states) takes the preset's colours, so there is no frame around it.
   const colors = $derived(app.termPreset.theme);
 
-  /** Measure the area, request the client size (debounced) and size the terminal to the pane. */
-  function fit() {
+  /**
+   * Measure the area, request the client size (debounced) and size the terminal to the pane.
+   * `claim`: the pane came into view or the app to the front, so if something else attached to
+   * the session has taken over its size meanwhile, take it back.
+   */
+  function fit(claim = false) {
     if (!container || !connId || !paneId) return;
     const entry = terminals.get(connId, paneId);
     if (!entry || container.clientWidth === 0 || container.clientHeight === 0)
@@ -31,13 +41,16 @@
       dims.rows < 1
     )
       return;
-    app.requestResize(connId, dims.cols, dims.rows);
-    // tmux decides the pane size (splits, other clients); mirror it so wrapping matches.
     const p = pane;
+    const taken =
+      (activeWindow(conn)?.panes.length ?? 0) > 1 ||
+      p?.width !== dims.cols ||
+      p?.height !== dims.rows;
+    app.requestResize(connId, dims.cols, dims.rows, claim && taken);
+    // tmux decides the pane size (splits, other clients); mirror it so wrapping matches.
     const cols = p && p.width > 0 ? p.width : dims.cols;
     const rows = p && p.height > 0 ? p.height : dims.rows;
-    if (entry.term.cols !== cols || entry.term.rows !== rows)
-      entry.term.resize(cols, rows);
+    terminals.resize(entry, cols, rows);
   }
 
   // Attach (lazily create) the active pane's terminal.
@@ -48,15 +61,27 @@
     const pid = paneId;
     untrack(() => {
       const { entry, needsRestore } = terminals.attach(id, pid, el);
-      if (needsRestore)
+      fit(true); // before the redraw, which is laid out for the pane's size
+      terminals.syncMouse(id, pid);
+      if (terminals.takeStale(id, pid) || needsRestore)
         api.requestRestore(id, pid).catch((e) => app.flash(errText(e)));
-      fit();
       // The renderer measures cells asynchronously after open(); fit again once it has.
       requestAnimationFrame(() => fit());
       void document.fonts?.ready.then(() => fit());
       if (app.isRaw(id, pid)) entry.term.focus();
       else app.focusComposer();
     });
+  });
+
+  // Back in front: see `claim` above.
+  $effect(() => {
+    if (app.appActive) untrack(() => fit(true));
+  });
+
+  // Raw mode gives the mouse to the pane's program, the input line keeps it here.
+  $effect(() => {
+    void raw;
+    if (connId && paneId) terminals.syncMouse(connId, paneId);
   });
 
   // Follow pane size changes from layout snapshots.

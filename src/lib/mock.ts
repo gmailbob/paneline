@@ -33,6 +33,8 @@ interface MockPane {
   command: string;
   alternate: boolean;
   line: string;
+  /** Everything on its normal screen, replayed by `requestRestore`. */
+  log: string;
 }
 interface MockWindow {
   id: string;
@@ -293,6 +295,7 @@ export function createMockBackend(): { api: Api; events: Events } {
     command,
     alternate: false,
     line: "",
+    log: "",
   });
 
   function paneSizes(
@@ -338,6 +341,8 @@ export function createMockBackend(): { api: Api; events: Events } {
     listeners.state.forEach((cb) => cb({ connId, status, message }));
   }
   function out(c: MockConn, p: MockPane, s: string) {
+    if (s.startsWith("\x1b[H\x1b[2J")) p.log = "";
+    if (!p.alternate) p.log += s;
     const e: OutputEvent = { connId: c.id, paneId: p.id, dataB64: b64(s) };
     listeners.output.forEach((cb) => cb(e));
   }
@@ -348,6 +353,7 @@ export function createMockBackend(): { api: Api; events: Events } {
     cursorX: number,
     cursorY: number,
   ) {
+    if (!p.alternate) p.log = data;
     const e: RestoreEvent = {
       connId: c.id,
       paneId: p.id,
@@ -372,6 +378,11 @@ export function createMockBackend(): { api: Api; events: Events } {
       `\x1b[7m src/main.rs                                   1,1  All \x1b[0m`,
     );
     return rows.join("\r\n");
+  }
+
+  function codexScreen(c: MockConn): string {
+    const rows = Array.from({ length: c.rows - 1 }, (_, i) => `line ${i}`);
+    return rows.join("\r\n") + "\x1b[?1002h\x1b[?1006h";
   }
 
   function lsOutput(): string {
@@ -413,6 +424,14 @@ export function createMockBackend(): { api: Api; events: Events } {
       p.alternate = true;
       p.command = t;
       out(c, p, "\x1b[?1049h\x1b[H\x1b[2J" + vimScreen(c) + "\x1b[H");
+      emitLayout(c);
+      return;
+    }
+    if (t === "codex") {
+      // Like Codex: its own screen, and it asks for the mouse.
+      p.alternate = true;
+      p.command = t;
+      out(c, p, "\x1b[?1049h\x1b[H\x1b[2J" + codexScreen(c));
       emitLayout(c);
       return;
     }
@@ -877,12 +896,23 @@ export function createMockBackend(): { api: Api; events: Events } {
     },
     requestRestore: async (connId, paneId) => {
       const { c, p } = find(connId, paneId);
+      if (p.alternate)
+        return restore(
+          c,
+          p,
+          "\x1b[?1049h\x1b[H" +
+            (p.command === "codex" ? codexScreen(c) : vimScreen(c)),
+          0,
+          0,
+        );
+      const lines = p.log.split("\r\n");
+      const last = lines[lines.length - 1].replace(/\x1b\[[0-9;]*m/g, "");
       restore(
         c,
         p,
-        p.alternate ? vimScreen(c) : PROMPT,
-        p.alternate ? 0 : PROMPT_W,
-        0,
+        p.log,
+        Math.min(last.length, c.cols - 1),
+        Math.min(lines.length, c.rows) - 1,
       );
     },
   };

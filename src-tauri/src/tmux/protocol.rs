@@ -311,8 +311,11 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 // ---------- formats ----------
 
-/// Field separator in our `-F` formats (ASCII unit separator; never in names in practice).
-pub const SEP: char = '\u{1f}';
+/// Field separator in our `-F` formats. Printable on purpose: tmux 3.4 and 3.5a print control
+/// characters in command output as octal escapes (`\037`), which would make every line
+/// unparsable. Session names can't contain `:`, and free-text fields (window name, pane title)
+/// come last, where they may contain anything.
+pub const SEP: &str = ":|:";
 
 /// `list-windows -F` format: session, window id, index, active, name (name last: may contain anything).
 pub fn windows_format() -> String {
@@ -323,7 +326,7 @@ pub fn windows_format() -> String {
         "#{window_active}",
         "#{window_name}",
     ]
-    .join(&SEP.to_string())
+    .join(SEP)
 }
 
 /// `list-panes -s -F` format; title last.
@@ -338,7 +341,7 @@ pub fn panes_format() -> String {
         "#{pane_current_command}",
         "#{pane_title}",
     ]
-    .join(&SEP.to_string())
+    .join(SEP)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -562,8 +565,7 @@ pub fn send_keys_commands(pane: &str, data: &[u8], chunk: usize) -> Vec<String> 
 /// doesn't matter). Prefers a user-installed tmux in ~/.local/bin, and fails with a clear
 /// message (on stderr, shown verbatim by the UI) when tmux is missing or older than 3.0,
 /// whose control mode lacks the commands and formats Paneline uses. `-u` forces UTF-8
-/// output: without a UTF-8 locale tmux rewrites control characters (our `\x1f` field
-/// separator) and non-ASCII text as `_`. A missing locale is set to C.UTF-8 so programs in
+/// output: without a UTF-8 locale tmux rewrites non-ASCII text as `_`. A missing locale is set to C.UTF-8 so programs in
 /// new panes get UTF-8 too (a GUI app's ssh sends no LANG).
 /// `session` must already be validated with `is_valid_session` (no quotes or spaces).
 pub fn attach_command(session: &str) -> String {
@@ -585,13 +587,20 @@ echo \"Paneline: $v on this host is too old. Paneline needs tmux 3.0 or newer (t
     )
 }
 
-/// `list-sessions` format: fields separated by 0x1f (needs `tmux -u`, see attach_command).
-pub fn sessions_format() -> &'static str {
-    "#{session_name}\x1f#{session_windows}\x1f#{session_attached}\x1f#{session_created}\x1f#{session_activity}"
+/// `list-sessions` format, fields separated by `SEP`.
+pub fn sessions_format() -> String {
+    [
+        "#{session_name}",
+        "#{session_windows}",
+        "#{session_attached}",
+        "#{session_created}",
+        "#{session_activity}",
+    ]
+    .join(SEP)
 }
 
 pub fn parse_session_line(line: &str) -> Option<crate::types::SessionInfo> {
-    let f: Vec<&str> = line.trim_end_matches('\r').split('\x1f').collect();
+    let f: Vec<&str> = line.trim_end_matches('\r').split(SEP).collect();
     if f.len() != 5 || f[0].is_empty() {
         return None;
     }
@@ -688,7 +697,7 @@ mod tests {
 
     #[test]
     fn session_lines() {
-        let s = parse_session_line("paneline\x1f2\x1f1\x1f1797654725\x1f1797654800").unwrap();
+        let s = parse_session_line("paneline:|:2:|:1:|:1797654725:|:1797654800").unwrap();
         assert_eq!(
             (s.name.as_str(), s.windows, s.attached, s.created),
             ("paneline", 2, 1, 1797654725)
@@ -938,7 +947,7 @@ mod tests {
 
     #[test]
     fn layout_parsing() {
-        let w = |s: &str| s.replace('|', "\u{1f}").into_bytes();
+        let w = |s: &str| s.replace('|', SEP).into_bytes();
         let wl = vec![w("dev|@1|1|0|logs"), w("dev|@0|0|1|ba|sh"), w("garbage")];
         let pl = vec![
             w("@0|%0|0|0|60|30|bash|host"),
@@ -951,7 +960,7 @@ mod tests {
         assert_eq!(session, "dev");
         assert_eq!(ws.len(), 2);
         assert_eq!(ws[0].id, "@0");
-        assert_eq!(ws[0].name, "ba\u{1f}sh");
+        assert_eq!(ws[0].name, "ba:|:sh");
         assert!(ws[0].active);
         assert_eq!(
             ws[0]
@@ -964,7 +973,7 @@ mod tests {
         assert_eq!(ws[0].panes[1].current_command, "vim");
         assert!(ws[0].panes[1].active);
         assert_eq!(ws[0].panes[0].width, 60);
-        assert_eq!(ws[1].panes[0].title, "t\u{1f}x");
+        assert_eq!(ws[1].panes[0].title, "t:|:x");
         assert!(!ws[1].active);
     }
 

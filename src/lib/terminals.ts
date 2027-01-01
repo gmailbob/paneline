@@ -5,6 +5,11 @@
 //
 // Deliberately framework-free: the hot path (output events -> term.write) never touches Svelte
 // reactivity. The UI learns about alternate-screen switches through `hooks.onAltChange`.
+//
+// A terminal here mirrors a tmux pane by replaying its raw output, which only works while both
+// have the same size: on a size change tmux and xterm each reflow their own copy, the copies
+// differ, and whatever the program repaints next lands in the wrong place. So after a size
+// change the pane is redrawn from tmux's copy (`resize`, `noteSize`, `TermEntry.stale`).
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { RestoreEvent } from "./api";
@@ -21,6 +26,21 @@ export interface TermEntry {
   /** Host element the terminal is opened into; moved between containers when re-shown. */
   el: HTMLDivElement;
   alternate: boolean;
+  /** The pane changed size since it was last redrawn from tmux: what is shown may be wrong. */
+  stale: boolean;
+  /**
+   * Number of the redraw being written, 0 when none. A redraw passes through the normal screen
+   * on its way to the alternate one; those switches are ours, not the program's.
+   */
+  restoring: number;
+  /**
+   * What the program asked of the mouse: a tracking mode (DECSET 9 / 1000 / 1002 / 1003) and SGR
+   * coordinates (1006). In raw mode xterm does as asked. With the input line in use it isn't
+   * told, so dragging selects text here, and only the wheel is passed on (see `create`).
+   */
+  mouse: { tracking: number | null; sgr: boolean };
+  /** Wheel movement not yet turned into a report, in pixels. */
+  wheel: number;
 }
 
 export interface TerminalHooks {
@@ -34,9 +54,26 @@ export interface TerminalHooks {
   onData(connId: string, paneId: string, data: string): void;
   /** Live output of a pane (not restores), for activity and bell detection. */
   onOutput(connId: string, paneId: string, bytes: Uint8Array): void;
+  /** The pane's size has settled after a change: ask the backend to redraw it. */
+  onStale(connId: string, paneId: string): void;
+  /**
+   * The wheel turned over a program that takes the mouse while the input line is in use: mouse
+   * reports for the program, which scrolls its own view.
+   */
+  onWheel(connId: string, paneId: string, data: string): void;
 }
 
 const MAX_PENDING = 2 * 1024 * 1024;
+/** How long a pane's size must be stable before it is redrawn from tmux. */
+const RESYNC_MS = 200;
+/** Modes that make a terminal report the mouse to the program. */
+const MOUSE_TRACKING = [9, 1000, 1002, 1003];
+/** A private-mode number no program uses: marks the mode changes `syncMouse` writes itself. */
+const OWN_MARK = 99999;
+/** Wheel pixels per report: about one notch of a mouse wheel. */
+const WHEEL_STEP = 40;
+/** Reports sent for one wheel event at most. */
+const WHEEL_MAX = 5;
 const keyOf = (connId: string, paneId: string) => `${connId}\u0000${paneId}`;
 
 interface Pending {
@@ -50,6 +87,11 @@ class TerminalRegistry {
   private entries = new Map<string, TermEntry>();
   private pending = new Map<string, Pending>();
   private closed = new Set<string>();
+  /** Last known size of each pane, from layout snapshots. */
+  private sizes = new Map<string, { cols: number; rows: number }>();
+  /** Redraws waiting for a pane's size to settle. */
+  private resyncs = new Map<string, ReturnType<typeof setTimeout>>();
+  private restoreSeq = 0;
   hooks: TerminalHooks | null = null;
   /** Colours for every terminal (see themes.ts); set by the store from the settings. */
   private theme: ITheme = presetById(null).theme;
@@ -77,6 +119,46 @@ class TerminalRegistry {
 
   get(connId: string, paneId: string): TermEntry | undefined {
     return this.entries.get(keyOf(connId, paneId));
+  }
+
+  /** A layout snapshot gives this pane's size. If it changed, our copy of the pane is stale. */
+  noteSize(connId: string, paneId: string, cols: number, rows: number): void {
+    if (cols <= 0 || rows <= 0) return;
+    const key = keyOf(connId, paneId);
+    const was = this.sizes.get(key);
+    this.sizes.set(key, { cols, rows });
+    if (!was || (was.cols === cols && was.rows === rows)) return;
+    const entry = this.entries.get(key);
+    if (entry) entry.stale = true;
+    // Never shown: drop what is buffered, the pane is redrawn when it is first shown.
+    else this.pending.delete(key);
+  }
+
+  /** Size a pane's terminal to the pane; a change is followed by a redraw once it settles. */
+  resize(entry: TermEntry, cols: number, rows: number): void {
+    if (entry.term.cols === cols && entry.term.rows === rows) return;
+    entry.term.resize(cols, rows);
+    entry.stale = true;
+    const { key, connId, paneId } = entry;
+    clearTimeout(this.resyncs.get(key));
+    this.resyncs.set(
+      key,
+      setTimeout(() => {
+        this.resyncs.delete(key);
+        this.hooks?.onStale(connId, paneId);
+      }, RESYNC_MS),
+    );
+  }
+
+  /**
+   * Whether the pane needs a redraw now rather than after the settle delay (it just came into
+   * view). Cancels the delayed one.
+   */
+  takeStale(connId: string, paneId: string): boolean {
+    const key = keyOf(connId, paneId);
+    clearTimeout(this.resyncs.get(key));
+    this.resyncs.delete(key);
+    return this.entries.get(key)?.stale ?? false;
   }
 
   /** Get or create the terminal for a pane and open it inside `container` (visible). */
@@ -138,19 +220,33 @@ class TerminalRegistry {
     // The backend's restore data is self-contained: normal screen, then (if active) the
     // switch to the alternate screen and its contents, then the pane's terminal modes.
     // Writing it as-is reproduces the pane, so the UI must not switch buffers itself.
-    const pre = "";
     const post = `\x1b[${e.cursorY + 1};${e.cursorX + 1}H`;
     const data = b64ToBytes(e.dataB64);
     const entry = this.entries.get(key);
     if (entry) {
-      entry.term.reset();
-      if (pre) entry.term.write(pre);
-      entry.term.write(data);
-      entry.term.write(post, () => this.syncAlt(entry));
+      const { term } = entry;
+      const seq = ++this.restoreSeq;
+      entry.stale = false;
+      entry.restoring = seq;
+      const b = term.buffer.active;
+      const scrolledUp = b.type === "normal" ? b.baseY - b.viewportY : 0;
+      // The reset goes through the stream (RIS) rather than `term.reset()`: it then comes after
+      // output still waiting to be parsed, and no blank frame is drawn before the contents.
+      term.write("\x1bc");
+      term.write(data);
+      term.write(post, () => {
+        // A newer redraw has started, or the terminal is gone.
+        if (entry.restoring !== seq || this.entries.get(key) !== entry) return;
+        entry.restoring = 0;
+        this.syncAlt(entry);
+        this.syncMouse(e.connId, e.paneId);
+        if (scrolledUp > 0 && term.buffer.active.type === "normal")
+          term.scrollLines(-scrolledUp);
+      });
       return;
     }
     this.pending.set(key, {
-      chunks: pre ? [pre, data, post] : [data, post],
+      chunks: [data, post],
       size: data.length,
       restored: true,
     });
@@ -167,6 +263,10 @@ class TerminalRegistry {
       if (key.startsWith(prefix) && !livePaneIds.has(key.slice(prefix.length)))
         this.pending.delete(key);
     }
+    for (const key of this.sizes.keys()) {
+      if (key.startsWith(prefix) && !livePaneIds.has(key.slice(prefix.length)))
+        this.sizes.delete(key);
+    }
   }
 
   /** Dispose everything belonging to a connection and ignore its later events. */
@@ -177,17 +277,38 @@ class TerminalRegistry {
     const prefix = connId + "\u0000";
     for (const key of this.pending.keys())
       if (key.startsWith(prefix)) this.pending.delete(key);
+    for (const key of this.sizes.keys())
+      if (key.startsWith(prefix)) this.sizes.delete(key);
   }
 
   private disposeKey(key: string) {
     const entry = this.entries.get(key);
     if (!entry) return;
     this.entries.delete(key);
+    clearTimeout(this.resyncs.get(key));
+    this.resyncs.delete(key);
     entry.term.dispose();
     entry.el.remove();
   }
 
+  /**
+   * Make xterm's mouse reporting match the mode: as the program asked in raw mode, off while the
+   * input line is in use. Call when a pane comes into view or its mode changes.
+   */
+  syncMouse(connId: string, paneId: string): void {
+    const entry = this.get(connId, paneId);
+    if (!entry) return;
+    const want = this.hooks?.isRaw(connId, paneId)
+      ? entry.mouse.tracking
+      : null;
+    // Resetting any tracking mode turns reporting off.
+    entry.term.write(
+      want === null ? `\x1b[?1000;${OWN_MARK}l` : `\x1b[?${want};${OWN_MARK}h`,
+    );
+  }
+
   private syncAlt(entry: TermEntry) {
+    if (entry.restoring) return;
     const alt = entry.term.buffer.active.type === "alternate";
     if (alt === entry.alternate) return;
     entry.alternate = alt;
@@ -195,7 +316,10 @@ class TerminalRegistry {
   }
 
   private create(connId: string, paneId: string): TermEntry {
+    // At the pane's size from the start, so buffered output is laid out as tmux has it.
+    const size = this.sizes.get(keyOf(connId, paneId));
     const term = new Terminal({
+      ...size,
       fontFamily: this.fontFamily,
       fontSize: this.fontSize,
       lineHeight: 1.15,
@@ -220,6 +344,10 @@ class TerminalRegistry {
       fit,
       el,
       alternate: false,
+      stale: false,
+      restoring: 0,
+      mouse: { tracking: null, sgr: false },
+      wheel: 0,
     };
 
     // xterm draws no cursor until the terminal has been focused or switched screens once. In
@@ -253,6 +381,8 @@ class TerminalRegistry {
     term.buffer.onBufferChange(() => this.syncAlt(entry));
     term.onWriteParsed(() => this.syncAlt(entry));
 
+    this.keepMouse(entry);
+
     term.onData((data) => {
       if (this.hooks?.isRaw(connId, paneId))
         this.hooks.onData(connId, paneId, data);
@@ -271,6 +401,80 @@ class TerminalRegistry {
 
     this.entries.set(entry.key, entry);
     return entry;
+  }
+
+  /**
+   * Programs such as Codex ask the terminal to report the mouse to them, and xterm then stops
+   * selecting text and scrolling. That is right in raw mode. While the input line is in use the
+   * user is reading, so the request is noted but kept from xterm: dragging selects text, and the
+   * wheel is passed on to the program from here.
+   */
+  private keepMouse(entry: TermEntry): void {
+    const { term, el, connId, paneId } = entry;
+    const isRaw = () => !!this.hooks?.isRaw(connId, paneId);
+
+    const onMode = (set: boolean) => (params: (number | number[])[]) => {
+      const ps = params.map((p) => (Array.isArray(p) ? p[0] : p));
+      if (ps.includes(OWN_MARK)) return false; // from syncMouse: xterm acts on it
+      if (ps.includes(1006)) entry.mouse.sgr = set;
+      const tracking = ps.filter((p) => MOUSE_TRACKING.includes(p));
+      if (tracking.length === 0) return false;
+      entry.mouse.tracking = set ? tracking[tracking.length - 1] : null;
+      if (!set || isRaw()) return false;
+      if (tracking.length === ps.length) return true; // xterm never hears of it
+      // Mixed with other modes, which xterm must see: let it act, then take the mouse back.
+      queueMicrotask(() => this.syncMouse(connId, paneId));
+      return false;
+    };
+    term.parser.registerCsiHandler({ prefix: "?", final: "h" }, onMode(true));
+    term.parser.registerCsiHandler({ prefix: "?", final: "l" }, onMode(false));
+    term.parser.registerEscHandler({ final: "c" }, () => {
+      entry.mouse = { tracking: null, sgr: false }; // full reset
+      return false;
+    });
+
+    el.addEventListener(
+      "wheel",
+      (ev) => {
+        const { tracking, sgr } = entry.mouse;
+        // Raw mode: xterm reports it. Mode 9 reports clicks only.
+        if (tracking === null || tracking === 9 || isRaw()) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const unit =
+          ev.deltaMode === WheelEvent.DOM_DELTA_LINE
+            ? WHEEL_STEP
+            : ev.deltaMode === WheelEvent.DOM_DELTA_PAGE
+              ? WHEEL_STEP * term.rows
+              : 1;
+        entry.wheel += ev.deltaY * unit;
+        const steps = Math.trunc(entry.wheel / WHEEL_STEP);
+        if (steps === 0) return;
+        entry.wheel -= steps * WHEEL_STEP;
+        // The cell under the pointer, counted from 1. Without SGR coordinates a report holds
+        // them as single bytes, which stay plain ASCII up to 95.
+        const box = (
+          el.querySelector(".xterm-screen") ?? el
+        ).getBoundingClientRect();
+        const cell = (pos: number, length: number, count: number) =>
+          Math.min(
+            sgr ? count : Math.min(count, 95),
+            Math.max(1, Math.floor((pos / (length || 1)) * count) + 1),
+          );
+        const col = cell(ev.clientX - box.left, box.width, term.cols);
+        const row = cell(ev.clientY - box.top, box.height, term.rows);
+        const button = steps < 0 ? 64 : 65; // wheel up / down
+        const report = sgr
+          ? `\x1b[<${button};${col};${row}M`
+          : `\x1b[M${String.fromCharCode(32 + button, 32 + col, 32 + row)}`;
+        this.hooks?.onWheel(
+          connId,
+          paneId,
+          report.repeat(Math.min(Math.abs(steps), WHEEL_MAX)),
+        );
+      },
+      { capture: true, passive: false },
+    );
   }
 }
 

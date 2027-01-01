@@ -326,6 +326,15 @@ class AppStore {
       onData: (connId, paneId, data) => this.queueRaw(connId, paneId, data),
       onOutput: (connId, paneId, bytes) =>
         this.onPaneOutput(connId, paneId, bytes),
+      onStale: (connId, paneId) => {
+        // While not connected there is nothing to ask: re-attaching redraws every pane.
+        if (this.byId(connId)?.status === "connected")
+          api.requestRestore(connId, paneId).catch(() => {});
+      },
+      onWheel: (connId, paneId, data) => {
+        if (this.byId(connId)?.status === "connected")
+          this.queueRaw(connId, paneId, data);
+      },
     };
     const syncActive = () => {
       this.appActive =
@@ -669,14 +678,27 @@ class AppStore {
     c.sessionName = e.sessionName;
     c.windows = [...e.windows].sort((a, b) => a.index - b.index);
     const live = new Set<string>();
-    for (const w of e.windows) for (const p of w.panes) live.add(p.id);
+    for (const w of e.windows)
+      for (const p of w.panes) {
+        live.add(p.id);
+        terminals.noteSize(e.connId, p.id, p.width, p.height);
+      }
     terminals.prune(e.connId, live);
   }
 
-  /** Debounced client resize for a connection. */
-  requestResize(connId: string, cols: number, rows: number): void {
+  /**
+   * Debounced client resize for a connection. A size already sent isn't sent again unless
+   * `again`: something else attached to the session has since changed the window's size.
+   */
+  requestResize(
+    connId: string,
+    cols: number,
+    rows: number,
+    again = false,
+  ): void {
     const prev = this.lastSize.get(connId);
-    if (prev && prev.sent && prev.cols === cols && prev.rows === rows) return;
+    if (!again && prev?.sent && prev.cols === cols && prev.rows === rows)
+      return;
     this.lastSize.set(connId, { cols, rows, sent: false });
     clearTimeout(this.resizeTimers.get(connId));
     this.resizeTimers.set(

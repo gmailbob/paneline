@@ -382,6 +382,16 @@ pub(crate) fn refresh_client_cmd(cols: u16, rows: u16) -> String {
     format!("refresh-client -C {cols}x{rows}")
 }
 
+/// Makes this client the one whose size the current window takes.
+///
+/// With `window-size latest` (tmux's default) and several clients on a window, only the latest
+/// client's size counts. A terminal client becomes the latest by typing; a control client like
+/// ours doesn't, so once anything else attached, our `refresh-client -C` changed nothing.
+/// Selecting the window that is already current changes nothing else, and tmux (checked in the
+/// sources of 3.2a to 3.6a) then marks the client as latest and recalculates the size, in that
+/// order. `switch-client` does those two the other way round.
+const CLAIM_SIZE_CMD: &str = "select-window";
+
 struct Outcome {
     attached: bool,
     /// Attached for at least `HEALTHY`.
@@ -629,11 +639,17 @@ impl Conn {
             .await
     }
 
-    /// Remembers the size (re-sent on every attach); applies it now if attached.
+    /// Remembers the size (re-sent on every attach); applies it now if attached, and has the
+    /// current window follow it even if another client attached or typed after us.
     pub(crate) async fn resize(&self, cols: u16, rows: u16) -> AppResult<()> {
         *lock(&self.size) = Some((cols, rows));
         match self.live() {
-            Ok(s) => s.exec(refresh_client_cmd(cols, rows)).await.map(|_| ()),
+            Ok(s) => {
+                s.exec(refresh_client_cmd(cols, rows)).await?;
+                // Best effort: the size itself has been accepted.
+                s.submit(CLAIM_SIZE_CMD.into(), 1, Box::new(|_| {}));
+                Ok(())
+            }
             Err(_) => Ok(()),
         }
     }

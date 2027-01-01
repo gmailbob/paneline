@@ -92,7 +92,8 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
   `%window-renamed`, `%layout-change`, `%session-changed`, `%session-window-changed`,
   `%window-pane-changed`, `%pane-mode-changed`, `%sessions-changed`, `%exit`, `%pause`,
   `%continue`. Unknown lines are ignored.
-- Layout snapshot via `list-windows -F` and `list-panes -s -F` with a safe separator; emit
+- Layout snapshot via `list-windows -F` and `list-panes -s -F` with a printable separator (`:|:`;
+  tmux 3.4 and 3.5a print control characters as octal escapes); emit
   `pl://layout` after attach and whenever a window/pane/layout notification arrives (debounced).
 - Restore a pane: `capture-pane -p -e -N -t <pane> -S -2000` (and `-a` if `#{alternate_on}`),
   `display -p -t <pane> '#{cursor_x} #{cursor_y} #{alternate_on}'`; emit `pl://restore`.
@@ -103,13 +104,17 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
   bracketed-paste markers only if the pane's program enabled them. `send_raw`: xterm data as-is.
   The UI sends everything for a connection through one ordered queue and merges raw keys
   while a send is in flight.
-- Size: `refresh-client -C <cols>,<rows>` (tmux 3.x syntax; verify `x` vs `,`).
+- Size: `refresh-client -C <cols>x<rows>`, then `select-window` (the current one). With several
+  clients on a window tmux follows only the latest, and a control client isn't made the latest
+  by resizing; `select-window` does that and recalculates the size.
+- After a pane's size has changed the UI asks for a restore (200 ms after the last change): tmux
+  and xterm each reflow their own copy and the two differ.
 - Reconnect: if ssh dies and the user didn't disconnect, emit `reconnecting`, retry with
   backoff 1, 2, 5, 10, 10 … s (reset only after an attach that lasted 30 s), re-attach,
   re-send the last size, re-emit layout and restore every pane. A bare `%exit` (session
   killed, last window closed, detached elsewhere) ends in `disconnected` instead of silently
   creating a new session. `disconnect` sends `detach-client` (then kills ssh) and emits
-  `disconnected`. Reply blocks with flags 0 (from the user's tmux hooks) are ignored.
+  `disconnected`. Quitting the app does this for every connection (3 s at most). Reply blocks with flags 0 (from the user's tmux hooks) are ignored.
 - Flow control: `refresh-client -f pause-after=…` is optional; not required for v1.
 
 ### sessions
