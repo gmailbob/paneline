@@ -10,9 +10,11 @@
   import ConnectionError from "$lib/components/ConnectionError.svelte";
   import ErrorView from "$lib/components/ErrorView.svelte";
   import EditorDialog from "$lib/components/EditorDialog.svelte";
+  import FindBar from "$lib/components/FindBar.svelte";
   import SidebarToggle from "$lib/components/SidebarToggle.svelte";
 
   let dialogOpen = $state(false);
+  let findBar = $state<FindBar | null>(null);
 
   const shown = $derived(app.shown);
   const host = $derived(app.selectedHost);
@@ -54,6 +56,19 @@
       );
       return;
     }
+    // ⌘G / ⇧⌘G: next / previous match.
+    if (
+      e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === "g" &&
+      findBar
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      findBar.step(e.shiftKey ? "previous" : "next");
+      return;
+    }
     if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const k = e.key.toLowerCase();
     if (k === "n") {
@@ -73,6 +88,11 @@
       e.preventDefault();
       e.stopPropagation();
       if (shown.status !== "error") app.openEditor();
+    } else if (k === "f") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (findBar) findBar.focus();
+      else app.openFind();
     } else if (k === "t") {
       e.preventDefault();
       e.stopPropagation();
@@ -133,6 +153,10 @@
       {:else}
         <!-- Over the terminal: taking space from it would resize the remote programs twice. -->
         <div class="overlay">
+          {#if app.finding}<FindBar bind:this={findBar} conn={shown} />{/if}
+          {#if app.toast}
+            <div class="toast" role="status">{app.toast}</div>
+          {/if}
           {@render notice()}
           {#if shown.status === "reconnecting"}
             <div class="banner warn" role="status">
@@ -235,6 +259,21 @@
   }
   .overlay > :global(.banner) {
     box-shadow: 0 4px 12px var(--shadow-near);
+  }
+  .toast {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    z-index: 6;
+    transform: translateX(-50%);
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--text-1);
+    color: var(--surface);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    box-shadow: 0 4px 14px var(--shadow);
   }
   .banner {
     display: flex;

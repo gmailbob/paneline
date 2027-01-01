@@ -47,7 +47,9 @@ Rules for everyone:
 Commands (`commands.rs`, invoked from `api.ts`): `list_hosts`, `resolve_host`,
 `parse_ssh_command`, `save_connection`, `delete_connection`, `test_connection`, `list_sessions`,
 `kill_session`, `connect`,
-`disconnect`, `send_input`, `send_raw`, `resize`, `tmux_action`, `request_restore`.
+`disconnect`, `send_input`, `send_raw`, `resize`, `tmux_action`, `request_restore`, `read_buffer`,
+`write_clipboard`, `load_open`, `save_open`, the settings commands below, and `notify`,
+`set_attention_count` (Dock badge), `set_tray_status`.
 
 Events (backend → UI), payloads in `types.rs`:
 
@@ -55,6 +57,8 @@ Events (backend → UI), payloads in `types.rs`:
 - `pl://layout` `{connId, sessionName, windows[{id,index,name,active,panes[...]}]}` — full snapshot, sent on every change
 - `pl://restore` `{connId, paneId, dataB64, cursorX, cursorY, alternate}` — full redraw of a pane
 - `pl://output` `{connId, paneId, dataB64}` — raw pane output bytes
+- `pl://buffer` `{connId, name}` — something was copied into a tmux buffer (`%paste-buffer-changed`,
+  tmux 3.4+; not our own `paneline-*` buffers)
 
 ### ssh
 
@@ -131,8 +135,12 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
 
 ### settings
 
-- `get_settings`, `set_host_hidden`, `mark_host_working`, `set_sidebar_hidden`; stored in
+- `get_settings`, `set_host_hidden`, `set_host_muted`, `mark_host_working`, `set_terminal_theme`,
+  `set_terminal_font`, `set_sidebar_hidden`; stored in
   `<app config dir>/settings.json` (`hiddenHosts`, `workingHosts`, host ids from `HostEntry.id`).
+- `load_open` / `save_open`: `open.json` (mode 0600), the open connections and unsent text, saved
+  by the UI as they change. At launch the UI connects to them with `create: false`, which attaches
+  to existing sessions only.
 - `set_appearance(dark)` sets the window's light / dark appearance and remembers it. At launch the
   window is created in `lib.rs` with it, and the page gets the saved settings in
   `__PANELINE_SETTINGS__` before it loads, so the first frame already looks right.
@@ -158,4 +166,9 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
   unsent text for it. Outside raw mode
   the mouse stays with the terminal (selection) even if the program asks for it; only the wheel
   is passed on.
+- Clipboard: text copied on the server (`pl://buffer` + `read_buffer`, or OSC 52 in the output) is
+  written with `write_clipboard` while its window is in front, never from replayed output. There is
+  deliberately no way for a server to read it.
+- Links (`lib/links.ts`): http(s) only, ⌘-click. tmux doesn't say which lines it wrapped, so a line
+  that is full to the last column counts as continued.
 - Clean, native-feeling: system UI font for chrome, SF Mono/Menlo for terminal.

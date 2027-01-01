@@ -63,11 +63,12 @@ pub async fn connect(
     state: State<'_, AppState>,
     target: ConnTarget,
     session: Option<String>,
+    create: bool,
 ) -> AppResult<String> {
     let session = session
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| crate::tmux::DEFAULT_SESSION.into());
-    state.tmux.connect(target, session).await
+    state.tmux.connect(target, session, create).await
 }
 
 #[tauri::command]
@@ -293,4 +294,48 @@ pub fn set_sidebar_hidden(
     hidden: bool,
 ) -> AppResult<crate::settings::Settings> {
     state.settings.update(|s| s.sidebar_hidden = hidden)
+}
+
+/// What was open when the app was last used.
+#[tauri::command]
+pub fn load_open(state: State<'_, AppState>) -> OpenState {
+    state.open.load()
+}
+
+#[tauri::command]
+pub fn save_open(state: State<'_, AppState>, open: OpenState) -> AppResult<()> {
+    if crate::tray::quitting() {
+        return Ok(()); // quitting disconnects everything; that isn't the user closing it
+    }
+    state.open.save(&open)
+}
+
+/// The text of a tmux buffer on the server (announced by `pl://buffer`).
+#[tauri::command]
+pub async fn read_buffer(
+    state: State<'_, AppState>,
+    conn_id: String,
+    name: String,
+) -> AppResult<String> {
+    state.tmux.read_buffer(&conn_id, &name).await
+}
+
+/// Put text on the Mac clipboard (the web view may only do that during a click or key press).
+/// Deliberately no command reads it: a server can offer text, never see what is there.
+#[tauri::command]
+pub async fn write_clipboard(text: String) -> AppResult<()> {
+    use tokio::io::AsyncWriteExt as _;
+    let mut child = tokio::process::Command::new("/usr/bin/pbcopy")
+        .env("LC_CTYPE", "UTF-8") // else it takes the text for Mac Roman
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(text.as_bytes()).await?;
+    }
+    let status = child.wait().await?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(crate::error::AppError::Invalid(format!("pbcopy: {status}")))
+    }
 }

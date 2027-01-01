@@ -1,6 +1,7 @@
 //! OWNER: architect.
 mod commands;
 pub mod error;
+pub mod open;
 pub mod settings;
 pub mod ssh;
 mod state;
@@ -56,6 +57,7 @@ pub fn run() {
             app.manage(state::AppState {
                 store,
                 settings,
+                open: open::OpenStore::new(dir.join("open.json")),
                 tmux: tmux::Manager::new(sink),
             });
             app.manage(tray::setup(app.handle())?);
@@ -96,6 +98,10 @@ pub fn run() {
             commands::set_terminal_font,
             commands::set_appearance,
             commands::set_sidebar_hidden,
+            commands::load_open,
+            commands::save_open,
+            commands::read_buffer,
+            commands::write_clipboard,
             commands::set_tray_status,
             commands::notify,
             commands::set_attention_count,
@@ -107,6 +113,7 @@ pub fn run() {
             RunEvent::Reopen { .. } => tray::show_main(app),
             RunEvent::ExitRequested { .. } => tray::set_quitting(),
             RunEvent::Exit => {
+                tray::set_quitting();
                 let state = app.state::<state::AppState>();
                 let _ = tauri::async_runtime::block_on(async {
                     tokio::time::timeout(QUIT_GRACE, state.tmux.disconnect_all()).await

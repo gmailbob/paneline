@@ -69,10 +69,16 @@ impl Manager {
     }
 
     /// Start (or attach to) tmux session `session` on `target`. Returns a new conn id.
+    /// Without `create` the session has to exist, or the connection ends in `error`.
     /// Emits EV_STATE (connecting -> connected), EV_LAYOUT, EV_RESTORE for every pane,
     /// then EV_OUTPUT as output arrives. Reconnects automatically (with backoff) if the
     /// ssh process dies unexpectedly, until `disconnect`.
-    pub async fn connect(&self, target: ConnTarget, session: String) -> AppResult<String> {
+    pub async fn connect(
+        &self,
+        target: ConnTarget,
+        session: String,
+        create: bool,
+    ) -> AppResult<String> {
         if !protocol::is_valid_session(&session) {
             return Err(AppError::Invalid(format!(
                 "bad session name {session:?} (letters, digits, '-', '_', '.')"
@@ -80,7 +86,12 @@ impl Manager {
         }
         crate::ssh::target_args(&target)?; // validate before returning an id
         let id = uuid::Uuid::new_v4().to_string();
-        let conn = Arc::new(client::Conn::new(id.clone(), session, self.sink.clone()));
+        let conn = Arc::new(client::Conn::new(
+            id.clone(),
+            session,
+            create,
+            self.sink.clone(),
+        ));
         self.conns
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -199,6 +210,13 @@ impl Manager {
         let r = sess.exec(cmd).await;
         sess.kick_layout(); // not every action produces a notification for our own client
         r.map(|_| ())
+    }
+
+    /// The text of a tmux buffer (see EV_BUFFER).
+    pub async fn read_buffer(&self, conn_id: &str, name: &str) -> AppResult<String> {
+        let sess = self.conn(conn_id)?.live()?;
+        let replies = sess.exec(protocol::show_buffer_command(name)).await?;
+        Ok(replies.first().map(|r| r.text()).unwrap_or_default())
     }
 
     /// Re-capture a pane and emit EV_RESTORE.

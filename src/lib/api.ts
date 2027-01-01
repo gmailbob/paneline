@@ -2,6 +2,7 @@
 // Mirrors src-tauri/src/types.rs and commands.rs — keep in sync.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 export type ConnTarget =
   | { kind: "alias"; alias: string }
@@ -124,6 +125,27 @@ export interface RestoreEvent {
   alternate: boolean;
 }
 
+/** Something on the server was copied into tmux buffer `name`. */
+export interface BufferEvent {
+  connId: string;
+  name: string;
+}
+/** One connection as it was when the app was last used. */
+export interface OpenConn {
+  hostId: string;
+  label: string;
+  target: ConnTarget;
+  session: string;
+  /** Unsent text by pane id. */
+  drafts: Record<string, string>;
+  lastPane: string;
+}
+export interface OpenState {
+  conns: OpenConn[];
+  /** Index of the connection in view. */
+  shown: number | null;
+}
+
 export const api = {
   listHosts: () => invoke<HostList>("list_hosts"),
   resolveHost: (target: ConnTarget) =>
@@ -167,8 +189,9 @@ export const api = {
   setAppearance: (dark: boolean) => invoke<void>("set_appearance", { dark }),
   setSidebarHidden: (hidden: boolean) =>
     invoke<Settings>("set_sidebar_hidden", { hidden }),
-  connect: (target: ConnTarget, session?: string) =>
-    invoke<string>("connect", { target, session: session ?? null }),
+  /** Without `create`, a session that doesn't exist (any more) is an error. */
+  connect: (target: ConnTarget, session: string, create: boolean) =>
+    invoke<string>("connect", { target, session, create }),
   disconnect: (connId: string) => invoke<void>("disconnect", { connId }),
   sendInput: (
     connId: string,
@@ -183,6 +206,15 @@ export const api = {
     invoke<void>("resize", { connId, cols, rows }),
   tmuxAction: (connId: string, action: TmuxAction) =>
     invoke<void>("tmux_action", { connId, action }),
+  /** What was open when the app was last used. */
+  loadOpen: () => invoke<OpenState>("load_open"),
+  saveOpen: (open: OpenState) => invoke<void>("save_open", { open }),
+  /** Text of a tmux buffer on the server (see `onBuffer`). */
+  readBuffer: (connId: string, name: string) =>
+    invoke<string>("read_buffer", { connId, name }),
+  writeClipboard: (text: string) => invoke<void>("write_clipboard", { text }),
+  /** Open a web link in the default browser. */
+  openUrl: (url: string) => openUrl(url),
   requestRestore: (connId: string, paneId: string) =>
     invoke<void>("request_restore", { connId, paneId }),
 };
@@ -194,6 +226,8 @@ export const events = {
     listen<StateEvent>("pl://state", (e) => cb(e.payload)),
   onLayout: (cb: (e: LayoutEvent) => void): Promise<UnlistenFn> =>
     listen<LayoutEvent>("pl://layout", (e) => cb(e.payload)),
+  onBuffer: (cb: (e: BufferEvent) => void): Promise<UnlistenFn> =>
+    listen<BufferEvent>("pl://buffer", (e) => cb(e.payload)),
   onRestore: (cb: (e: RestoreEvent) => void): Promise<UnlistenFn> =>
     listen<RestoreEvent>("pl://restore", (e) => cb(e.payload)),
 };

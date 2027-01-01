@@ -12,10 +12,12 @@
 // change the pane is redrawn from tmux's copy (`resize`, `noteSize`, `TermEntry.stale`).
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import type { RestoreEvent } from "./api";
 import { b64ToBytes } from "./api";
 import { presetById } from "./themes";
 import { fontById, fontSize } from "./fonts";
+import { linkProvider } from "./links";
 
 export interface TermEntry {
   key: string;
@@ -23,6 +25,9 @@ export interface TermEntry {
   paneId: string;
   term: Terminal;
   fit: FitAddon;
+  search: SearchAddon;
+  /** Told the position and number of matches while a search is on (output can change them). */
+  onFound: ((index: number, count: number) => void) | null;
   /** Host element the terminal is opened into; moved between containers when re-shown. */
   el: HTMLDivElement;
   alternate: boolean;
@@ -33,6 +38,8 @@ export interface TermEntry {
    * on its way to the alternate one; those switches are ours, not the program's.
    */
   restoring: number;
+  /** Output from before the pane was first shown is being written; old requests don't count. */
+  replaying: boolean;
   /**
    * What the program asked of the mouse: a tracking mode (DECSET 9 / 1000 / 1002 / 1003) and SGR
    * coordinates (1006). In raw mode xterm does as asked. With the input line in use it isn't
@@ -60,6 +67,10 @@ export interface TerminalHooks {
   onPaste(connId: string, paneId: string, text: string): void;
   /** Live output of a pane (not restores), for activity and bell detection. */
   onOutput(connId: string, paneId: string, bytes: Uint8Array): void;
+  /** A program asked to copy text (OSC 52). Requests to read the clipboard are ignored. */
+  onCopy(connId: string, paneId: string, text: string): void;
+  /** A link was ⌘-clicked. */
+  onLink(url: string): void;
   /** The pane's size has settled after a change: ask the backend to redraw it. */
   onStale(connId: string, paneId: string): void;
   /**
@@ -80,6 +91,11 @@ const OWN_MARK = 99999;
 const WHEEL_STEP = 40;
 /** Reports sent for one wheel event at most. */
 const WHEEL_MAX = 5;
+/** Find results: all matches, and the current one (readable on light and dark presets). */
+const FIND_COLORS = {
+  light: { match: "#ffe08a", active: "#ff9d2e" },
+  dark: { match: "#6b5518", active: "#c96f00" },
+};
 const keyOf = (connId: string, paneId: string) => `${connId}\u0000${paneId}`;
 
 interface Pending {
@@ -101,12 +117,14 @@ class TerminalRegistry {
   hooks: TerminalHooks | null = null;
   /** Colours for every terminal (see themes.ts); set by the store from the settings. */
   private theme: ITheme = presetById(null).theme;
+  private dark = false;
   /** Font for every terminal (see fonts.ts); set by the store from the settings. */
   private fontFamily = fontById(null).css;
   private fontSize = fontSize(null);
 
   /** Switch all terminals, open or hidden, to `theme`; new ones are created with it. */
-  setTheme(theme: ITheme): void {
+  setTheme(theme: ITheme, dark: boolean): void {
+    this.dark = dark;
     if (theme === this.theme) return;
     this.theme = theme;
     for (const entry of this.entries.values()) entry.term.options.theme = theme;
@@ -125,6 +143,65 @@ class TerminalRegistry {
 
   get(connId: string, paneId: string): TermEntry | undefined {
     return this.entries.get(keyOf(connId, paneId));
+  }
+
+  /**
+   * Highlight `text` in a pane and go to the next (or previous) match, or with `fresh` to the
+   * last one. `onFound` gets the position and number of matches, now and as they change.
+   */
+  find(
+    connId: string,
+    paneId: string,
+    text: string,
+    dir: "next" | "previous",
+    fresh: boolean,
+    onFound: (index: number, count: number) => void,
+  ): void {
+    const entry = this.get(connId, paneId);
+    if (!entry) return;
+    entry.onFound = onFound;
+    if (fresh) entry.term.clearSelection();
+    if (!text) {
+      entry.search.clearDecorations();
+      onFound(-1, 0);
+      return;
+    }
+    const c = FIND_COLORS[this.dark ? "dark" : "light"];
+    // The current match is also the selection, which is drawn over its decoration.
+    entry.term.options.theme = {
+      ...this.theme,
+      selectionBackground: c.active,
+      selectionInactiveBackground: c.active,
+    };
+    const options = {
+      decorations: {
+        matchBackground: c.match,
+        matchOverviewRuler: c.match,
+        activeMatchBackground: c.active,
+        activeMatchColorOverviewRuler: c.active,
+      },
+    };
+    if (dir === "next") entry.search.findNext(text, options);
+    else entry.search.findPrevious(text, options);
+  }
+
+  /** Remove the highlights of a search. */
+  endFind(connId: string, paneId: string): void {
+    const entry = this.get(connId, paneId);
+    if (!entry) return;
+    entry.onFound = null;
+    entry.term.options.theme = this.theme;
+    entry.search.clearDecorations();
+    entry.term.clearSelection();
+  }
+
+  private followLink(ev: MouseEvent, url: string): void {
+    if (ev.metaKey && /^https?:\/\//i.test(url)) this.hooks?.onLink(url);
+  }
+
+  private showLink(el: HTMLElement, url: string | null): void {
+    if (url) el.title = `${url}\n⌘-click to open`;
+    else el.removeAttribute("title");
   }
 
   /** A layout snapshot gives this pane's size. If it changed, our copy of the pane is stale. */
@@ -189,7 +266,12 @@ class TerminalRegistry {
       entry.term.open(entry.el);
       const p = this.pending.get(key);
       this.pending.delete(key);
-      if (p) for (const c of p.chunks) entry.term.write(c);
+      if (p) {
+        const e = entry;
+        e.replaying = true;
+        for (const c of p.chunks) e.term.write(c);
+        e.term.write("", () => (e.replaying = false));
+      }
       needsRestore = !p?.restored;
       this.syncAlt(entry);
     } else {
@@ -325,6 +407,8 @@ class TerminalRegistry {
   private create(connId: string, paneId: string): TermEntry {
     // At the pane's size from the start, so buffered output is laid out as tmux has it.
     const size = this.sizes.get(keyOf(connId, paneId));
+    const el = document.createElement("div");
+    el.className = "term-host";
     const term = new Terminal({
       ...size,
       fontFamily: this.fontFamily,
@@ -335,24 +419,40 @@ class TerminalRegistry {
       cursorBlink: false,
       cursorStyle: "block",
       cursorInactiveStyle: "outline",
-      allowProposedApi: false,
+      allowProposedApi: true, // decorations, for the matches of a search
+      linkHandler: {
+        // Links that programs mark as such (OSC 8). The tooltip shows where they really go.
+        activate: (ev, url) => this.followLink(ev, url),
+        hover: (_ev, url) => this.showLink(el, url),
+        leave: () => this.showLink(el, null),
+      },
       macOptionClickForcesSelection: true,
       minimumContrastRatio: 3,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
-    const el = document.createElement("div");
-    el.className = "term-host";
+    const search = new SearchAddon({ highlightLimit: 2000 });
+    term.loadAddon(search);
+    term.registerLinkProvider(
+      linkProvider(
+        term,
+        (ev, url) => this.followLink(ev, url),
+        (url) => this.showLink(el, url),
+      ),
+    );
     const entry: TermEntry = {
       key: keyOf(connId, paneId),
       connId,
       paneId,
       term,
       fit,
+      search,
+      onFound: null,
       el,
       alternate: false,
       stale: false,
       restoring: 0,
+      replaying: false,
       mouse: { tracking: null, sgr: false },
       wheel: 0,
     };
@@ -385,10 +485,28 @@ class TerminalRegistry {
     for (const osc of [4, 10, 11, 12])
       term.parser.registerOscHandler(osc, (data) => data.includes("?"));
 
+    // OSC 52: a program copies. Wrapped for tmux it arrives here unwrapped: xterm ends the outer
+    // string at its first ESC.
+    term.parser.registerOscHandler(52, (data) => {
+      const payload = data.slice(data.indexOf(";") + 1);
+      if (payload !== "?" && payload !== "" && !entry.replaying) {
+        try {
+          const text = new TextDecoder().decode(b64ToBytes(payload));
+          this.hooks?.onCopy(connId, paneId, text);
+        } catch {
+          // Not base64.
+        }
+      }
+      return true;
+    });
+
     term.buffer.onBufferChange(() => this.syncAlt(entry));
     term.onWriteParsed(() => this.syncAlt(entry));
 
     this.keepMouse(entry);
+    search.onDidChangeResults((r) =>
+      entry.onFound?.(r.resultIndex, r.resultCount),
+    );
 
     term.onData((data) => {
       if (this.hooks?.isRaw(connId, paneId))

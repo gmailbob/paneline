@@ -160,6 +160,38 @@ pub const EV_OUTPUT: &str = "pl://output";
 pub const EV_STATE: &str = "pl://state";
 pub const EV_LAYOUT: &str = "pl://layout";
 pub const EV_RESTORE: &str = "pl://restore";
+pub const EV_BUFFER: &str = "pl://buffer";
+
+/// Something on the server was copied into tmux buffer `name`; read it with `read_buffer`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BufferEvent {
+    pub conn_id: String,
+    pub name: String,
+}
+
+/// What was open when the app was last used (open.json), to open it again.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OpenState {
+    pub conns: Vec<OpenConn>,
+    /// Index of the connection in view.
+    pub shown: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenConn {
+    pub host_id: String,
+    pub label: String,
+    pub target: ConnTarget,
+    pub session: String,
+    /// Unsent text by pane id.
+    #[serde(default)]
+    pub drafts: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub last_pane: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -11,7 +11,9 @@ import type {
   ConnTarget,
   HostDetails,
   HostEntry,
+  BufferEvent,
   LayoutEvent,
+  OpenState,
   OutputEvent,
   PaneInfo,
   RestoreEvent,
@@ -162,6 +164,7 @@ export function createMockBackend(): { api: Api; events: Events } {
   const listeners = {
     output: new Set<Listener<OutputEvent>>(),
     state: new Set<Listener<StateEvent>>(),
+    buffer: new Set<Listener<BufferEvent>>(),
     layout: new Set<Listener<LayoutEvent>>(),
     restore: new Set<Listener<RestoreEvent>>(),
   };
@@ -194,6 +197,9 @@ export function createMockBackend(): { api: Api; events: Events } {
     typeof location === "undefined"
       ? null
       : new URLSearchParams(location.search).get("mockTheme");
+  const keepOpen =
+    typeof location !== "undefined" &&
+    new URLSearchParams(location.search).has("mockOpen");
   let settings: Settings = {
     hiddenHosts: [`ssh:${GIT_HIDDEN}`],
     mutedHosts: [],
@@ -439,6 +445,9 @@ export function createMockBackend(): { api: Api; events: Events } {
       emitLayout(c);
       return;
     }
+    if (t === "copy")
+      // Like a program that copies with `tmux load-buffer`.
+      listeners.buffer.forEach((cb) => cb({ connId: c.id, name: "buffer7" }));
     if (t === "clear") return out(c, p, "\x1b[H\x1b[2J" + PROMPT);
     if (t === "ls") return out(c, p, lsOutput() + "\r\n" + PROMPT);
     if (t === "") return out(c, p, PROMPT);
@@ -681,7 +690,23 @@ export function createMockBackend(): { api: Api; events: Events } {
         emitState(c.id, "disconnected", "tmux exited: session killed");
       }
     },
-    connect: async (target: ConnTarget, session?: string) => {
+    // `?mockOpen`: what is open survives a reload of the page.
+    loadOpen: async (): Promise<OpenState> =>
+      JSON.parse(
+        (keepOpen && localStorage.getItem("mockOpen")) ||
+          '{"conns":[],"shown":null}',
+      ),
+    saveOpen: async (open) => {
+      if (keepOpen) localStorage.setItem("mockOpen", JSON.stringify(open));
+    },
+    readBuffer: async (_connId, name) => `text of ${name}`,
+    writeClipboard: async (text) => {
+      console.info(`[clipboard] ${text}`);
+    },
+    openUrl: async (url) => {
+      console.info(`[open] ${url}`);
+    },
+    connect: async (target: ConnTarget, session: string, create: boolean) => {
       const id = `mock-${seq++}`;
       const name = targetName(target);
       const windows: MockWindow[] =
@@ -756,6 +781,17 @@ export function createMockBackend(): { api: Api; events: Events } {
       hostSessions.set(name, list);
       if (c.windows[1]) c.windows[1].panes[1].alternate = true;
       conns.set(id, c);
+      if (!create && c.session === "gone") {
+        setTimeout(() => {
+          conns.delete(id);
+          emitState(
+            id,
+            "error",
+            "Paneline: that session is no longer running on this host.",
+          );
+        }, 200);
+        return id;
+      }
       setTimeout(() => emitState(id, "connecting"), 0);
       if (
         view === "connecting" ||
@@ -933,6 +969,7 @@ export function createMockBackend(): { api: Api; events: Events } {
     onState: (cb) => on(listeners.state, cb),
     onLayout: (cb) => on(listeners.layout, cb),
     onRestore: (cb) => on(listeners.restore, cb),
+    onBuffer: (cb) => on(listeners.buffer, cb),
   };
 
   return { api, events };

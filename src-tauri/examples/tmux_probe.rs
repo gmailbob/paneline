@@ -329,7 +329,8 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
             ConnTarget::Alias {
                 alias: alias.into(),
             },
-            "bad name;rm".into(),
+            "bad:name".into(),
+            true,
         )
         .await
         .is_ok()
@@ -344,6 +345,7 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
                 alias: "paneline-no-such-host.invalid".into(),
             },
             session.into(),
+            true,
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -369,6 +371,7 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
                 alias: alias.into(),
             },
             session.into(),
+            true,
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -686,6 +689,7 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
                 alias: alias.into(),
             },
             session.into(),
+            true,
         )
         .await
         .map_err(|e| e.to_string())?;

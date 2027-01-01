@@ -6,6 +6,7 @@ import type {
   ConnTarget,
   HostEntry,
   LayoutEvent,
+  OpenState,
   PaneInfo,
   Settings,
   StateEvent,
@@ -150,6 +151,11 @@ class AppStore {
   view = $state<View>({ kind: "none" });
   /** Transient notice for failed actions, shown in the main area. */
   notice = $state<string | null>(null);
+  /** Short confirmation of something that happened by itself. */
+  toast = $state<string | null>(null);
+  /** The find bar is open, with this text. */
+  finding = $state(false);
+  findText = $state("");
   /** paneKey -> pane is on the alternate screen. */
   alt = $state<Record<string, boolean>>({});
   /**
@@ -172,6 +178,11 @@ class AppStore {
   private nextUid = 1;
   private started = false;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  private toastTimer: ReturnType<typeof setTimeout> | undefined;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What was open last time has been opened again; from then on changes are saved. */
+  private reopened = $state(false);
+  private lastCopy = { text: "", at: 0 };
   private pendingState = new Map<string, StateEvent>();
   private pendingLayout = new Map<string, LayoutEvent>();
   private inFlight = 0;
@@ -339,13 +350,75 @@ class AppStore {
     this.noticeTimer = setTimeout(() => (this.notice = null), 6000);
   }
 
+  /**
+   * Text copied on the server goes to the Mac clipboard: tmux buffers and OSC 52. Only while
+   * its window is in front, so nothing changes the clipboard behind the user's back.
+   */
+  private async copied(text: string): Promise<void> {
+    if (!text) return;
+    // One copy often arrives both ways.
+    const now = Date.now();
+    if (text === this.lastCopy.text && now - this.lastCopy.at < 2000) return;
+    this.lastCopy = { text, at: now };
+    try {
+      await api.writeClipboard(text);
+      this.toast = "Copied to the Mac clipboard";
+      clearTimeout(this.toastTimer);
+      this.toastTimer = setTimeout(() => (this.toast = null), 1800);
+    } catch (e) {
+      this.flash(`Couldn’t copy to the Mac clipboard: ${errText(e)}`);
+    }
+  }
+
+  /** What to open again next time. Sessions that ended are not; failed connections are. */
+  private openState(): OpenState {
+    const conns = this.conns.filter((c) => c.status !== "disconnected");
+    const shown = conns.findIndex((c) => c.uid === this.shown?.uid);
+    return {
+      conns: conns.map((c) => ({
+        hostId: c.hostId,
+        label: c.label,
+        target: c.target,
+        session: c.session,
+        drafts: Object.fromEntries(
+          Object.entries(c.drafts).map(([id, d]) => [id, d.text]),
+        ),
+        lastPane: c.lastPane,
+      })),
+      shown: shown < 0 ? null : shown,
+    };
+  }
+
+  /** Open what was open last time, attaching only to sessions that are still there. */
+  private async reopen(): Promise<void> {
+    try {
+      const { conns, shown } = await api.loadOpen();
+      const uids = conns.map((o) => {
+        const c = this.addConn(o.hostId, o.label, o.target, o.session);
+        for (const [id, text] of Object.entries(o.drafts))
+          c.drafts[id] = { ...NO_DRAFT, text };
+        c.lastPane = o.lastPane;
+        return c.uid;
+      });
+      const uid = shown === null ? undefined : uids[shown];
+      if (uid !== undefined) this.view = { kind: "conn", uid };
+      for (const u of uids) void this.startConnect(u, false);
+    } catch {
+      // Only a convenience: start with nothing open.
+    } finally {
+      this.reopened = true;
+    }
+  }
+
   async init(): Promise<void> {
     if (this.started) return;
     this.started = true;
     await initBackend();
     // The terminals follow the selected preset, including optimistic changes from the picker.
     $effect.root(() => {
-      $effect(() => terminals.setTheme(this.termPreset.theme));
+      $effect(() =>
+        terminals.setTheme(this.termPreset.theme, this.termPreset.isDark),
+      );
       // So does the rest of the window, as far as light or dark goes.
       $effect(() => {
         if (!this.settingsLoaded) return;
@@ -380,6 +453,15 @@ class AppStore {
         const total = this.conns.length;
         const up = this.conns.filter((c) => c.status === "connected").length;
         api.setTrayStatus(up, total).catch(() => {});
+      });
+      $effect(() => {
+        const open = $state.snapshot(this.openState()) as OpenState;
+        if (!this.reopened) return;
+        clearTimeout(this.saveTimer);
+        this.saveTimer = setTimeout(
+          () => api.saveOpen(open).catch(() => {}),
+          400,
+        );
       });
       $effect(() => terminals.setFont(this.termFont.css, this.termFontSize));
       $effect(() =>
@@ -421,6 +503,14 @@ class AppStore {
         if (this.byId(connId)?.status === "connected")
           api.requestRestore(connId, paneId).catch(() => {});
       },
+      onCopy: (connId, paneId, text) => {
+        const c = this.shown;
+        if (this.appActive && c?.id === connId && activePane(c)?.id === paneId)
+          void this.copied(text);
+      },
+      onLink: (url) => {
+        api.openUrl(url).catch((e) => this.flash(errText(e)));
+      },
       onWheel: (connId, paneId, data) => {
         if (this.byId(connId)?.status === "connected")
           this.queueRaw(connId, paneId, data);
@@ -442,8 +532,16 @@ class AppStore {
       events.onRestore((e) => terminals.restore(e)),
       events.onState((e) => this.onState(e)),
       events.onLayout((e) => this.onLayout(e)),
+      events.onBuffer((e) => {
+        if (!this.appActive || this.shown?.id !== e.connId) return;
+        api
+          .readBuffer(e.connId, e.name)
+          .then((text) => this.copied(text))
+          .catch(() => {}); // replaced or deleted again already
+      }),
     ]);
     await Promise.all([this.refreshHosts(), this.loadSettings()]);
+    await this.reopen();
     if (mockScenario) await mockScenario();
   }
 
@@ -643,13 +741,18 @@ class AppStore {
     }
   }
 
-  async connect(host: HostEntry, session: string): Promise<void> {
-    const c: Conn = {
+  private addConn(
+    hostId: string,
+    label: string,
+    target: ConnTarget,
+    session: string,
+  ): Conn {
+    this.conns.push({
       uid: this.nextUid++,
-      hostId: host.id,
+      hostId,
       id: null,
-      label: host.name,
-      target: host.target,
+      label,
+      target,
       session,
       status: "connecting",
       message: null,
@@ -659,8 +762,12 @@ class AppStore {
       drafts: {},
       lastPane: "",
       opening: null,
-    };
-    this.conns.push(c);
+    });
+    return this.conns[this.conns.length - 1];
+  }
+
+  async connect(host: HostEntry, session: string): Promise<void> {
+    const c = this.addConn(host.id, host.name, host.target, session);
     this.view = { kind: "conn", uid: c.uid };
     await this.startConnect(c.uid);
   }
@@ -698,14 +805,15 @@ class AppStore {
     await this.startConnect(uid);
   }
 
-  private async startConnect(uid: number): Promise<void> {
+  /** `create`: start the session if it isn't there (not when reopening what was there). */
+  private async startConnect(uid: number, create = true): Promise<void> {
     const entry = () => this.conns.find((x) => x.uid === uid);
     const c = entry();
     if (!c) return;
     this.reattached.add(uid);
     this.inFlight++;
     try {
-      const id = await api.connect(c.target, c.session);
+      const id = await api.connect(c.target, c.session, create);
       const now = entry();
       if (!now) {
         // Closed while connecting.
@@ -1078,14 +1186,34 @@ class AppStore {
   /** Close the popup editor; the text stays in the input line. */
   closeEditor(): void {
     this.editor = null;
-    if (this.raw) this.focusTerminal();
-    else this.focusComposer();
+    this.takeFocusNow();
+  }
+
+  // ---- find in the terminal ----
+
+  /** ⌘F: open the find bar (it takes the focus itself), with the selected text if any. */
+  openFind(): void {
+    const c = this.shown;
+    const p = c && activePane(c);
+    if (!c?.id || !p) return;
+    const sel = terminals.get(c.id, p.id)?.term.getSelection() ?? "";
+    if (sel && !sel.includes("\n")) this.findText = sel;
+    this.finding = true;
+  }
+
+  closeFind(): void {
+    this.finding = false;
+    this.takeFocusNow();
   }
 
   /** Dismiss the notice and go back to typing. */
   dismissNotice(): void {
     clearTimeout(this.noticeTimer);
     this.notice = null;
+    this.takeFocusNow();
+  }
+
+  private takeFocusNow(): void {
     if (this.raw) this.focusTerminal();
     else this.focusComposer();
   }

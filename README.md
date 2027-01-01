@@ -49,11 +49,19 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
    leaving the input line. They are greyed out in raw mode, where your keyboard sends them itself.
 7. Some programs (Codex, for example) take over the mouse. While the input line is in use,
    dragging still selects text and the wheel scrolls the program; in raw mode the program gets
-   the whole mouse.
+   the whole mouse (hold `Option` while dragging to select anyway).
+8. Text that a program copies on the server goes to the Mac clipboard: what it puts into tmux's
+   buffer (needs tmux 3.4 or newer) or sends as OSC 52, while its window is in front. Servers
+   can't read the clipboard.
+9. `Cmd`-click opens a web link in the browser, also one that is wrapped over several lines.
+10. Paneline opens what was open when you quit: connections, the one in view, and unsent text. A
+    session that has ended meanwhile is not created again; Paneline says so and offers it. Close a
+    connection (✕) to leave it out.
 
 Shortcuts: `Cmd+T` new window, `Cmd+1…9` select window, `Cmd+K` focus the input line (also
-leaves raw mode), `Cmd+E` popup editor, `Cmd+B` close or reopen the left panel (its button shows a
-dot when another connection has news).
+leaves raw mode), `Cmd+F` find in the terminal (`Enter` goes up, `Shift+Enter` down), `Cmd+E`
+popup editor, `Cmd+B` close or reopen the left panel (its button shows a dot when another
+connection has news).
 
 If the same session is also open somewhere else, its size follows Paneline when you resize the
 window or come back to it.
@@ -65,7 +73,8 @@ redraws every pane.
 
 Everything stays on your Mac, in `~/Library/Application Support/dev.bobchou.paneline/`:
 `connections.json` (saved connections), `settings.json` (hidden hosts, hosts that worked,
-appearance) and `.window-state.json` (the window's size and position).
+appearance), `open.json` (what was open, with unsent text; readable by you only) and
+`.window-state.json` (the window's size and position).
 Paneline writes nothing on the servers; tmux sessions are the only thing it leaves running.
 
 ## How it works

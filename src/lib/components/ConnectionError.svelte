@@ -7,6 +7,10 @@
   let { conn }: { conn: Conn } = $props();
 
   let retryBtn = $state<HTMLButtonElement | null>(null);
+  /** Reopened at launch, but the session has ended since; see `attach_existing_command`. */
+  const gone = $derived(
+    !!conn.message?.includes("no longer running on this host"),
+  );
 
   // Keyboard users land on Retry (Enter retries, the composer is gone while in this state).
   $effect(() => {
@@ -20,7 +24,11 @@
     <div class="head">
       <span class="icon" aria-hidden="true">!</span>
       <div class="titles">
-        <h2>Couldn’t connect to {conn.label}</h2>
+        <h2>
+          {gone
+            ? `The session on ${conn.label} has ended`
+            : `Couldn’t connect to ${conn.label}`}
+        </h2>
         <p class="sub">Session <span class="mono">{conn.session}</span></p>
       </div>
     </div>
@@ -40,7 +48,7 @@
         bind:this={retryBtn}
         onclick={() => app.reconnect(conn.uid)}
       >
-        Retry
+        {gone ? "Start a new session" : "Retry"}
       </button>
     </div>
   </div>

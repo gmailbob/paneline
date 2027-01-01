@@ -13,8 +13,8 @@ use super::EventSink;
 use super::protocol::{self, Item, Notification, Parser, Reply};
 use crate::error::{AppError, AppResult};
 use crate::types::{
-    ConnStatus, ConnTarget, EV_LAYOUT, EV_OUTPUT, EV_RESTORE, EV_STATE, LayoutEvent, OutputEvent,
-    RestoreEvent, StateEvent,
+    BufferEvent, ConnStatus, ConnTarget, EV_BUFFER, EV_LAYOUT, EV_OUTPUT, EV_RESTORE, EV_STATE,
+    LayoutEvent, OutputEvent, RestoreEvent, StateEvent,
 };
 use base64::Engine as _;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -443,9 +443,11 @@ struct Outcome {
 }
 
 /// Run one ssh + `tmux -C` process until it exits or `stop` is set.
+/// `create`: start the session if it isn't there.
 async fn run_session(
     conn: &Arc<Conn>,
     target: &ConnTarget,
+    create: bool,
     stop_rx: &mut watch::Receiver<bool>,
 ) -> Outcome {
     let fail = |m: String| Outcome {
@@ -457,7 +459,14 @@ async fn run_session(
     if *stop_rx.borrow_and_update() {
         return fail("stopped".into());
     }
-    let remote = protocol::attach_command(&lock(&conn.session));
+    let remote = {
+        let name = lock(&conn.session);
+        if create {
+            protocol::attach_command(&name)
+        } else {
+            protocol::attach_existing_command(&name)
+        }
+    };
     // -T: never a pty, even with `RequestTTY force` in the user's config (a pty would echo our
     // commands back and turn LF into CRLF, breaking the control-mode stream).
     let mut cmd = match crate::ssh::build_command(target, &["-T"], &remote) {
@@ -583,6 +592,18 @@ async fn run_session(
                         Box::new(|_| {}),
                     );
                 }
+                Notification::PasteBufferChanged { name }
+                    if !name.starts_with(protocol::OWN_BUFFER_PREFIX) =>
+                {
+                    emit(
+                        &conn.sink,
+                        EV_BUFFER,
+                        &BufferEvent {
+                            conn_id: conn.id.clone(),
+                            name,
+                        },
+                    );
+                }
                 n if n.affects_layout() => sess.kick_layout(),
                 _ => {}
             },
@@ -648,6 +669,8 @@ pub(crate) struct Conn {
     pub(crate) id: String,
     /// Name to attach to; follows a rename, so reconnecting doesn't create the old name anew.
     session: Arc<Mutex<String>>,
+    /// Whether the first attach may create the session.
+    create: bool,
     sink: Arc<dyn EventSink>,
     live: Mutex<Option<Arc<Session>>>,
     size: Mutex<Option<(u16, u16)>>,
@@ -656,10 +679,11 @@ pub(crate) struct Conn {
 }
 
 impl Conn {
-    pub(crate) fn new(id: String, session: String, sink: Arc<dyn EventSink>) -> Self {
+    pub(crate) fn new(id: String, session: String, create: bool, sink: Arc<dyn EventSink>) -> Self {
         Self {
             id,
             session: Arc::new(Mutex::new(session)),
+            create,
             sink,
             live: Mutex::new(None),
             size: Mutex::new(None),
@@ -735,7 +759,8 @@ pub(crate) async fn supervise(conn: Arc<Conn>, target: ConnTarget, conns: ConnMa
     let mut ever_attached = false;
     let mut attempt = 0usize;
     let (status, message) = loop {
-        let out = run_session(&conn, &target, &mut stop_rx).await;
+        let create = conn.create || ever_attached;
+        let out = run_session(&conn, &target, create, &mut stop_rx).await;
         if *stop_rx.borrow_and_update() {
             break (ConnStatus::Disconnected, None);
         }

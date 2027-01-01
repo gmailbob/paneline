@@ -92,6 +92,10 @@ pub enum Notification {
         pane: String,
     },
     SessionsChanged,
+    /// Something was copied (tmux 3.4 and newer).
+    PasteBufferChanged {
+        name: String,
+    },
     Exit {
         reason: Option<String>,
     },
@@ -292,6 +296,7 @@ pub fn parse_notification(line: &[u8]) -> Notification {
         },
         b"%pane-mode-changed" => PaneModeChanged { pane: lossy(a) },
         b"%sessions-changed" => SessionsChanged,
+        b"%paste-buffer-changed" => PasteBufferChanged { name: lossy(rest) },
         b"%exit" => Exit {
             reason: if rest.is_empty() {
                 None
@@ -597,6 +602,25 @@ pub fn attach_command(session: &str) -> String {
     remote_tmux(&format!("echo; exec tmux -u -C new-session -A -s {name}"))
 }
 
+/// Like `attach_command`, for a session that should be there: without it this fails with a clear
+/// message instead of creating an empty one under the old name.
+pub fn attach_existing_command(session: &str) -> String {
+    let target = sh_word(&format!("={session}:"));
+    remote_tmux(&format!(
+        "tmux has-session -t {target} 2>/dev/null || {{ \
+echo \"Paneline: that session is no longer running on this host.\" >&2; exit 96; }}; \
+echo; exec tmux -u -C attach-session -t {target}"
+    ))
+}
+
+/// Buffers that Paneline itself fills to deliver a paste.
+pub const OWN_BUFFER_PREFIX: &str = "paneline-";
+
+/// Prints a buffer as it is (in control mode, tmux 3.4 and newer).
+pub fn show_buffer_command(name: &str) -> String {
+    format!("show-buffer -b {}", quote(name))
+}
+
 /// `kill-session` for exactly this session. The colon ends the session part: without it tmux
 /// 3.7 and newer can read `web.1` as pane 1 of the session `web`.
 pub fn kill_command(session: &str) -> String {
@@ -764,6 +788,10 @@ mod tests {
 
     #[test]
     fn session_names_reach_tmux_unchanged() {
+        assert!(
+            attach_existing_command("dev")
+                .ends_with("exec tmux -u -C attach-session -t \"=dev:\"'")
+        );
         assert!(kill_command("web.1").ends_with("tmux kill-session -t \"=web.1:\"'"));
         // Through the user's login shell, then sh: whatever the name, one intact argument.
         for name in [
@@ -1013,6 +1041,12 @@ mod tests {
         assert_eq!(
             n(b"%client-detached /dev/x"),
             Other("%client-detached /dev/x".into())
+        );
+        assert_eq!(
+            n(b"%paste-buffer-changed buffer12"),
+            PasteBufferChanged {
+                name: "buffer12".into()
+            }
         );
         assert!(n(b"%window-add @3").affects_layout());
         assert!(!n(b"%output %1 x").affects_layout());
