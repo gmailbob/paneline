@@ -399,8 +399,11 @@ class AppStore {
 
   async refreshHosts(): Promise<void> {
     try {
-      this.hosts = await api.listHosts();
-      this.hostsError = null;
+      const { hosts, error } = await api.listHosts();
+      // Only a real change: the host page starts over when its host is replaced.
+      if (JSON.stringify(hosts) !== JSON.stringify(this.hosts))
+        this.hosts = hosts;
+      this.hostsError = error;
     } catch (e) {
       this.hostsError = errText(e);
     } finally {

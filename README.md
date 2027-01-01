@@ -7,14 +7,14 @@ whole line at once. Closing the app or losing the network never kills anything r
 - Connects with your system `ssh`: if `ssh <host>` works in your terminal, it works here.
 - Talks to tmux in control mode, so scrolling, selection and copy are native (no tmux key
   bindings or mouse-mode quirks).
-- The server only needs `sshd` and `tmux` 3.x.
+- The server only needs `sshd` and `tmux` 3.1 or newer.
 
 ## Run
 
 ```bash
 npm install          # once
 cargo tauri dev      # development (hot reload); the dev server binds 127.0.0.1:1420 only
-cargo tauri build    # release app in src-tauri/target/release/bundle/
+cargo tauri build    # release app in src-tauri/target.noindex/release/bundle/
 ```
 
 Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo install tauri-cli --version "^2"`).

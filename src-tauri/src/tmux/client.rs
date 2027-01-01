@@ -23,8 +23,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 pub(crate) type ConnMap = Arc<Mutex<HashMap<String, Arc<Conn>>>>;
 
@@ -35,13 +36,19 @@ const BACKOFF: [Duration; 4] = [
     Duration::from_secs(10),
 ];
 const LAYOUT_DEBOUNCE: Duration = Duration::from_millis(75);
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
+/// A command is waiting and nothing at all has arrived for this long: the connection is dead.
+const SILENCE_LIMIT: Duration = Duration::from_secs(20);
+/// A command waits this long at most, even while other output keeps arriving.
+const COMMAND_LIMIT: Duration = Duration::from_secs(120);
+/// From starting ssh to tmux's first reply.
+const ATTACH_LIMIT: Duration = Duration::from_secs(60);
 const DETACH_GRACE: Duration = Duration::from_secs(2);
 /// An attach that lasted at least this long resets the reconnect backoff.
 const HEALTHY: Duration = Duration::from_secs(30);
 const SEND_KEYS_CHUNK: usize = 1024;
 const HISTORY_LINES: u32 = 2000;
 const CLOSED: &str = "connection closed";
+const NO_ANSWER: &str = "the server stopped answering";
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -180,6 +187,12 @@ pub(crate) struct Session {
     jobs: mpsc::UnboundedSender<Job>,
     layout_kick: mpsc::UnboundedSender<()>,
     state: Mutex<SessState>,
+    /// When something last arrived from the server.
+    last_rx: Mutex<Instant>,
+    /// Tells the reader loop to give this connection up.
+    dead: Notify,
+    /// The session's current name, shared with `Conn` for re-attaching.
+    session: Arc<Mutex<String>>,
 }
 
 impl Session {
@@ -209,19 +222,41 @@ impl Session {
         rx
     }
 
-    async fn wait(
-        rx: oneshot::Receiver<Result<Vec<Reply>, String>>,
-        expect: usize,
-    ) -> AppResult<Vec<Reply>> {
-        match tokio::time::timeout(COMMAND_TIMEOUT, rx).await {
-            Err(_) => Err(AppError::Tmux("tmux command timed out".into())),
-            Ok(Err(_)) => Err(AppError::Tmux(CLOSED.into())),
-            Ok(Ok(r)) => check_replies(r, expect).map_err(AppError::Tmux),
+    /// Wait for a command's outcome. Giving up on a command means giving up on the connection:
+    /// left in the pipe it could still run later, after the user has been told that it failed
+    /// and has sent the text again.
+    async fn outcome<T>(&self, mut rx: oneshot::Receiver<Result<T, String>>) -> AppResult<T> {
+        let start = Instant::now();
+        loop {
+            let quiet_since = (*lock(&self.last_rx)).max(start);
+            let limit = (quiet_since + SILENCE_LIMIT).min(start + COMMAND_LIMIT);
+            match tokio::time::timeout_at(limit, &mut rx).await {
+                Ok(Ok(r)) => return r.map_err(AppError::Tmux),
+                Ok(Err(_)) => return Err(AppError::Tmux(CLOSED.into())),
+                Err(_) => {
+                    let now = Instant::now();
+                    let quiet_since = (*lock(&self.last_rx)).max(start);
+                    if now >= quiet_since + SILENCE_LIMIT || now >= start + COMMAND_LIMIT {
+                        self.dead.notify_one();
+                        return Err(AppError::Tmux(format!(
+                            "{NO_ANSWER}; check the terminal before sending this again"
+                        )));
+                    }
+                }
+            }
         }
     }
 
+    async fn wait(
+        &self,
+        rx: oneshot::Receiver<Result<Vec<Reply>, String>>,
+        expect: usize,
+    ) -> AppResult<Vec<Reply>> {
+        check_replies(Ok(self.outcome(rx).await?), expect).map_err(AppError::Tmux)
+    }
+
     pub(crate) async fn exec(&self, line: String) -> AppResult<Vec<Reply>> {
-        Self::wait(self.submit_rx(line, 1), 1).await
+        self.wait(self.submit_rx(line, 1), 1).await
     }
 
     /// Pipeline several commands (one line each) and wait for all of them.
@@ -229,7 +264,7 @@ impl Session {
         let rxs: Vec<_> = lines.into_iter().map(|l| self.submit_rx(l, 1)).collect();
         let mut first_err = None;
         for rx in rxs {
-            if let Err(e) = Self::wait(rx, 1).await {
+            if let Err(e) = self.wait(rx, 1).await {
                 first_err.get_or_insert(e);
             }
         }
@@ -273,6 +308,9 @@ impl Session {
                     .iter()
                     .flat_map(|w| w.panes.iter().map(|p| p.id.clone()))
                     .collect();
+                if !session_name.is_empty() {
+                    lock(&me.session).clone_from(&session_name);
+                }
                 let ev = LayoutEvent {
                     conn_id: me.conn_id.clone(),
                     session_name,
@@ -419,7 +457,7 @@ async fn run_session(
     if *stop_rx.borrow_and_update() {
         return fail("stopped".into());
     }
-    let remote = protocol::attach_command(&conn.session);
+    let remote = protocol::attach_command(&lock(&conn.session));
     // -T: never a pty, even with `RequestTTY force` in the user's config (a pty would echo our
     // commands back and turn LF into CRLF, breaking the control-mode stream).
     let mut cmd = match crate::ssh::build_command(target, &["-T"], &remote) {
@@ -449,6 +487,9 @@ async fn run_session(
         jobs: jobs_tx,
         layout_kick: kick_tx,
         state: Mutex::new(SessState::default()),
+        last_rx: Mutex::new(Instant::now()),
+        dead: Notify::new(),
+        session: conn.session.clone(),
     });
     let writer: JoinHandle<()> = tokio::spawn(writer_task(stdin, jobs_rx, pending.clone()));
     let debouncer: JoinHandle<()> = tokio::spawn(debounce_task(sess.clone(), kick_rx));
@@ -472,11 +513,13 @@ async fn run_session(
     let mut buf: Vec<u8> = Vec::new();
     let mut initial_done = false;
     let mut attached = false;
-    let mut attached_at: Option<tokio::time::Instant> = None;
+    let mut attached_at: Option<Instant> = None;
     let mut initial_error: Option<String> = None;
     let mut exit_reason: Option<String> = None;
     let mut stopping = false;
-    let mut deadline = tokio::time::Instant::now();
+    let mut gave_up: Option<&str> = None;
+    let attach_deadline = Instant::now() + ATTACH_LIMIT;
+    let mut deadline = Instant::now();
 
     loop {
         // `read_until` is cancel-safe as long as `buf` is kept across iterations (it is).
@@ -484,7 +527,7 @@ async fn run_session(
             r = reader.read_until(b'\n', &mut buf) => r.unwrap_or(0),
             _ = stopped(stop_rx), if !stopping => {
                 stopping = true;
-                deadline = tokio::time::Instant::now() + DETACH_GRACE;
+                deadline = Instant::now() + DETACH_GRACE;
                 if !attached {
                     break;
                 }
@@ -492,10 +535,19 @@ async fn run_session(
                 continue;
             }
             _ = tokio::time::sleep_until(deadline), if stopping => break,
+            _ = sess.dead.notified() => {
+                gave_up = Some(NO_ANSWER);
+                break;
+            }
+            _ = tokio::time::sleep_until(attach_deadline), if !initial_done => {
+                gave_up = Some("tmux didn't answer within a minute");
+                break;
+            }
         };
         if n == 0 {
             break; // EOF
         }
+        *lock(&sess.last_rx) = Instant::now();
         let line = buf.strip_suffix(b"\n").unwrap_or(&buf);
         match parser.feed(line) {
             None => {}
@@ -505,7 +557,7 @@ async fn run_session(
                     initial_done = true;
                     if r.ok {
                         attached = true;
-                        attached_at = Some(tokio::time::Instant::now());
+                        attached_at = Some(Instant::now());
                         *lock(&conn.live) = Some(sess.clone());
                         conn.emit_state(ConnStatus::Connected, None);
                         if let Some((c, r)) = *lock(&conn.size) {
@@ -545,6 +597,9 @@ async fn run_session(
             *live = None;
         }
     }
+    if gave_up.is_some() {
+        let _ = child.start_kill(); // at once: nothing still in the pipe may be delivered
+    }
     fail_all(&pending);
     writer.abort();
     debouncer.abort();
@@ -561,6 +616,8 @@ async fn run_session(
     };
     let message = if let Some(e) = initial_error.filter(|e| !e.is_empty()) {
         e
+    } else if let Some(m) = gave_up {
+        m.to_string()
     } else if let Some(r) = exit_reason.as_deref() {
         // before stderr, which may only hold ssh warnings ("Permanently added ... to known hosts")
         if r.is_empty() {
@@ -589,7 +646,8 @@ async fn run_session(
 
 pub(crate) struct Conn {
     pub(crate) id: String,
-    pub(crate) session: String,
+    /// Name to attach to; follows a rename, so reconnecting doesn't create the old name anew.
+    session: Arc<Mutex<String>>,
     sink: Arc<dyn EventSink>,
     live: Mutex<Option<Arc<Session>>>,
     size: Mutex<Option<(u16, u16)>>,
@@ -601,7 +659,7 @@ impl Conn {
     pub(crate) fn new(id: String, session: String, sink: Arc<dyn EventSink>) -> Self {
         Self {
             id,
-            session,
+            session: Arc::new(Mutex::new(session)),
             sink,
             live: Mutex::new(None),
             size: Mutex::new(None),
@@ -658,11 +716,7 @@ impl Conn {
         let s = self.live()?;
         let (tx, rx) = oneshot::channel();
         s.restore(pane.to_string(), Some(tx));
-        match tokio::time::timeout(COMMAND_TIMEOUT, rx).await {
-            Err(_) => Err(AppError::Tmux("tmux command timed out".into())),
-            Ok(Err(_)) => Err(AppError::Tmux(CLOSED.into())),
-            Ok(Ok(r)) => r.map_err(AppError::Tmux),
-        }
+        s.outcome(rx).await
     }
 
     /// Ask the supervisor to detach and stop; wait until it has emitted `disconnected`.

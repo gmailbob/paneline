@@ -313,7 +313,7 @@ async fn paste_test(
 
 fn ssh_running(session: &str) -> bool {
     std::process::Command::new("pgrep")
-        .args(["-f", &format!("new-session -A -s {session}'?$")])
+        .args(["-f", &format!("new-session -A -s \"?{session}\"?'?$")])
         .output()
         .map(|o| !o.stdout.is_empty())
         .unwrap_or(false)
@@ -589,7 +589,7 @@ async fn run(alias: &str, session: &str) -> Result<(), String> {
     println!("== reconnect (killing local ssh)");
     let from = rec.len();
     let killed = std::process::Command::new("pkill")
-        .args(["-f", &format!("new-session -A -s {session}'?$")])
+        .args(["-f", &format!("new-session -A -s \"?{session}\"?'?$")])
         .status()
         .map_err(|e| e.to_string())?;
     if !killed.success() {

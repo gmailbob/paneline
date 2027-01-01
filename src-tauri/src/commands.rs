@@ -6,20 +6,28 @@ use crate::types::*;
 use tauri::State;
 
 #[tauri::command]
-pub async fn list_hosts(state: State<'_, AppState>) -> AppResult<Vec<HostEntry>> {
-    let mut out = match ssh::default_config_path() {
-        Some(p) if p.exists() => ssh::list_config_hosts(&p)?,
-        _ => vec![],
-    };
-    for s in state.store.list()? {
-        out.push(HostEntry {
+pub async fn list_hosts(state: State<'_, AppState>) -> AppResult<HostList> {
+    let mut hosts = vec![];
+    let mut errors = vec![];
+    if let Some(p) = ssh::default_config_path().filter(|p| p.exists()) {
+        match ssh::list_config_hosts(&p) {
+            Ok(h) => hosts = h,
+            Err(e) => errors.push(format!("~/.ssh/config: {e}")),
+        }
+    }
+    match state.store.list() {
+        Ok(saved) => hosts.extend(saved.into_iter().map(|s| HostEntry {
             id: s.id,
             name: s.name,
             source: HostSource::Saved,
             target: s.target,
-        });
+        })),
+        Err(e) => errors.push(format!("Saved connections (connections.json): {e}")),
     }
-    Ok(out)
+    Ok(HostList {
+        hosts,
+        error: (!errors.is_empty()).then(|| errors.join("\n")),
+    })
 }
 
 #[tauri::command]

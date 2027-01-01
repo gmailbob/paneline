@@ -8,8 +8,8 @@ use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-async fn run(target: &ConnTarget, body: &str) -> AppResult<std::process::Output> {
-    let mut cmd = ssh::build_command(target, &["-T"], &protocol::remote_tmux(body))?;
+async fn run(target: &ConnTarget, remote: &str) -> AppResult<std::process::Output> {
+    let mut cmd = ssh::build_command(target, ssh::ONE_OFF, remote)?;
     cmd.stdin(std::process::Stdio::null());
     match tokio::time::timeout(TIMEOUT, cmd.output()).await {
         Ok(r) => Ok(r?),
@@ -37,7 +37,7 @@ pub async fn list(target: &ConnTarget) -> AppResult<Vec<SessionInfo>> {
 case \"$out\" in *\"no server running\"*|*\"error connecting\"*) echo PL_NO_SERVER;; *) echo \"$out\" >&2; exit 1;; esac",
         protocol::sessions_format()
     );
-    let out = run(target, &body).await?;
+    let out = run(target, &protocol::remote_tmux(&body)).await?;
     if !out.status.success() {
         return Err(AppError::Tmux(stderr_text(&out)));
     }
@@ -55,8 +55,7 @@ pub async fn kill(target: &ConnTarget, name: &str) -> AppResult<()> {
     if !protocol::is_valid_session(name) {
         return Err(AppError::Invalid(format!("bad session name: {name:?}")));
     }
-    // Quoted so a zsh login shell doesn't treat `=name` as a command lookup.
-    let out = run(target, &format!("tmux kill-session -t \"={name}\"")).await?;
+    let out = run(target, &protocol::kill_command(name)).await?;
     if !out.status.success() {
         return Err(AppError::Tmux(stderr_text(&out)));
     }

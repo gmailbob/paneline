@@ -25,8 +25,8 @@ ditto -c -k --keepParent "$APP" "dist/Paneline-$VERSION-universal.zip"
 STAGE=$(mktemp -d)
 ditto "$APP" "$STAGE/Paneline.app"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname Paneline -srcfolder "$STAGE" -ov -format UDZO \
-  "dist/Paneline-$VERSION-universal.dmg" 2>&1 | grep -v -i deprecated || true
+hdiutil create -quiet -volname Paneline -srcfolder "$STAGE" -ov -format UDZO \
+  "dist/Paneline-$VERSION-universal.dmg"
 rm -rf "$STAGE"
 
 if [ "$INSTALL" = 1 ]; then

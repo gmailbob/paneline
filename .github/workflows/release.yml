@@ -35,6 +35,12 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME doesn't match tauri.conf.json version $v"
             exit 1
           fi
+      # A tag can point at a commit CI never saw.
+      - name: Types, tests
+        run: |
+          npm run check
+          npm run build
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Build and package
         run: scripts/build-mac.sh --no-install
       - name: Publish

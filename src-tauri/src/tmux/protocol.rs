@@ -433,12 +433,14 @@ pub struct PaneState {
     pub cursor_visible: bool,
     pub mouse_standard: bool,
     pub mouse_button: bool,
-    pub mouse_any: bool,
+    pub mouse_all: bool,
     pub mouse_sgr: bool,
     pub wrap: bool,
     pub scroll_upper: u16,
     pub scroll_lower: u16,
     pub height: u16,
+    /// Where the cursor returns to on the normal screen when the alternate one is left.
+    pub saved_cursor: Option<(u16, u16)>,
 }
 
 pub fn pane_state_format() -> String {
@@ -451,12 +453,14 @@ pub fn pane_state_format() -> String {
         "#{cursor_flag}",
         "#{mouse_standard_flag}",
         "#{mouse_button_flag}",
-        "#{mouse_any_flag}",
+        "#{mouse_all_flag}", // mode 1003; `mouse_any_flag` is "any mouse mode is on"
         "#{mouse_sgr_flag}",
         "#{wrap_flag}",
         "#{scroll_region_upper}",
         "#{scroll_region_lower}",
         "#{pane_height}",
+        "#{alternate_saved_x}",
+        "#{alternate_saved_y}",
     ]
     .join(" ")
 }
@@ -480,17 +484,19 @@ pub fn parse_pane_state(line: &[u8]) -> Option<PaneState> {
         cursor_visible: flag(5, true),
         mouse_standard: flag(6, false),
         mouse_button: flag(7, false),
-        mouse_any: flag(8, false),
+        mouse_all: flag(8, false),
         mouse_sgr: flag(9, false),
         wrap: flag(10, true),
         scroll_upper: num(11).unwrap_or(0),
         scroll_lower: num(12).unwrap_or(height.saturating_sub(1)),
         height,
+        saved_cursor: num(14).zip(num(15)),
     })
 }
 
 /// Bytes that rebuild a pane on a freshly reset terminal (the UI then moves the cursor).
-/// `main`: `capture-pane -p -e -N -S -2000` (what is visible now, plus history in normal mode).
+/// `main`: `capture-pane -p -e -N -S -2000`: history, then what is visible now. The alternate
+/// screen has no history of its own: what comes before it there is the normal screen's.
 /// `saved_normal`: `capture-pane -p -e -N -a -q` (the normal screen saved behind the alternate one;
 /// only used when `st.alternate`).
 /// Self-contained: on the alternate screen the data itself switches xterm to the alternate buffer
@@ -507,11 +513,17 @@ pub fn restore_data(st: &PaneState, main: &[Vec<u8>], saved_normal: &[Vec<u8>]) 
         out.extend_from_slice(b"\x1b[0m");
     }
     let mut out = Vec::new();
+    let mut visible = main;
     if st.alternate {
-        join(&mut out, saved_normal);
+        let (history, screen) = main.split_at(main.len().saturating_sub(st.height.into()));
+        visible = screen;
+        join(&mut out, &[history, saved_normal].concat());
+        if let Some((x, y)) = st.saved_cursor {
+            out.extend_from_slice(format!("\x1b[{};{}H", y + 1, x + 1).as_bytes());
+        }
         out.extend_from_slice(b"\x1b[?1049h\x1b[H\x1b[2J");
     }
-    join(&mut out, main);
+    join(&mut out, visible);
     if st.height > 0
         && st.scroll_lower > st.scroll_upper
         && (st.scroll_upper != 0 || st.scroll_lower + 1 != st.height)
@@ -526,7 +538,7 @@ pub fn restore_data(st: &PaneState, main: &[Vec<u8>], saved_normal: &[Vec<u8>]) 
         (!st.wrap, b"\x1b[?7l"),
         (st.mouse_standard, b"\x1b[?1000h"),
         (st.mouse_button, b"\x1b[?1002h"),
-        (st.mouse_any, b"\x1b[?1003h"),
+        (st.mouse_all, b"\x1b[?1003h"),
         (st.mouse_sgr, b"\x1b[?1006h"),
         (!st.cursor_visible, b"\x1b[?25l"),
     ];
@@ -546,42 +558,76 @@ pub fn quote(s: &str) -> String {
 }
 
 /// `send-keys -t <pane> -H <hex>...` commands, at most `chunk` bytes each.
+///
+/// Another client may have left the pane in copy mode (scrolled up in a terminal, say). Keys
+/// would then run that mode's bindings instead of reaching the program, and some of those open a
+/// prompt our client can't answer, which blocks its command queue for good. So leave any mode
+/// first; this does nothing when there is none.
 pub fn send_keys_commands(pane: &str, data: &[u8], chunk: usize) -> Vec<String> {
-    data.chunks(chunk.max(1))
-        .map(|c| {
-            let mut s = String::with_capacity(24 + c.len() * 3);
-            s.push_str("send-keys -t ");
-            s.push_str(pane);
-            s.push_str(" -H");
-            for b in c {
-                s.push_str(&format!(" {b:02x}"));
-            }
-            s
-        })
+    if data.is_empty() {
+        return Vec::new();
+    }
+    let keys = data.chunks(chunk.max(1)).map(|c| {
+        let mut s = String::with_capacity(24 + c.len() * 3);
+        s.push_str("send-keys -t ");
+        s.push_str(pane);
+        s.push_str(" -H");
+        for b in c {
+            s.push_str(&format!(" {b:02x}"));
+        }
+        s
+    });
+    std::iter::once(format!("copy-mode -q -t {pane}"))
+        .chain(keys)
         .collect()
 }
 
 /// Remote command for one connection. POSIX sh (wrapped in `sh -c` so the login shell
 /// doesn't matter). Prefers a user-installed tmux in ~/.local/bin, and fails with a clear
-/// message (on stderr, shown verbatim by the UI) when tmux is missing or older than 3.0,
+/// message (on stderr, shown verbatim by the UI) when tmux is missing or older than 3.1,
 /// whose control mode lacks the commands and formats Paneline uses. `-u` forces UTF-8
-/// output: without a UTF-8 locale tmux rewrites non-ASCII text as `_`. A missing locale is set to C.UTF-8 so programs in
-/// new panes get UTF-8 too (a GUI app's ssh sends no LANG).
-/// `session` must already be validated with `is_valid_session` (no quotes or spaces).
+/// output: without a UTF-8 locale tmux rewrites non-ASCII text as `_`. A missing locale is
+/// set to C.UTF-8 so programs in new panes get UTF-8 too (a GUI app's ssh sends no LANG).
+/// The `echo` ends whatever the user's shell startup files printed without a newline; glued to
+/// it, tmux's first line would not be recognised.
+/// `session` must already be validated with `is_valid_session`.
 pub fn attach_command(session: &str) -> String {
-    remote_tmux(&format!("exec tmux -u -C new-session -A -s {session}"))
+    // tmux expands formats in `-s`.
+    let name = sh_word(&session.replace('#', "##"));
+    remote_tmux(&format!("echo; exec tmux -u -C new-session -A -s {name}"))
 }
 
-/// `sh -c '<preamble>; <body>'` where the preamble puts ~/.local/bin first on PATH, fails
-/// clearly when tmux is missing (exit 97) or older than 3.0 (exit 98), and sets a UTF-8
+/// `kill-session` for exactly this session. The colon ends the session part: without it tmux
+/// 3.7 and newer can read `web.1` as pane 1 of the session `web`.
+pub fn kill_command(session: &str) -> String {
+    remote_tmux(&format!(
+        "tmux kill-session -t {}",
+        sh_word(&format!("={session}:"))
+    ))
+}
+
+/// A word for the POSIX sh script inside `sh -c '...'`, where single quotes can't be used.
+/// Anything unusual goes through `printf %b` as octal, so no shell ever interprets it.
+fn sh_word(s: &str) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.=:".contains(&b);
+    if s.bytes().all(plain) {
+        return format!("\"{s}\"");
+    }
+    let octal: String = s.bytes().map(|b| format!("\\0{b:03o}")).collect();
+    format!("\"$(printf %b \"{octal}\")\"")
+}
+
+/// `sh -c '<preamble>; <body>'` where the preamble puts ~/.local/bin first on PATH (and
+/// Homebrew's directories last: a Mac's non-interactive shell doesn't have them), fails
+/// clearly when tmux is missing (exit 97) or older than 3.1 (exit 98), and sets a UTF-8
 /// locale when none is set. `body` must not contain single quotes.
 pub fn remote_tmux(body: &str) -> String {
     debug_assert!(!body.contains('\''));
     format!(
-        "sh -c 'PATH=\"$HOME/.local/bin:$PATH\"; \
+        "sh -c 'PATH=\"$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin\"; \
 v=$(tmux -V 2>/dev/null) || {{ echo \"Paneline: tmux is not installed on this host.\" >&2; exit 97; }}; \
-case \"$v\" in \"tmux 0.\"*|\"tmux 1.\"*|\"tmux 2.\"*) \
-echo \"Paneline: $v on this host is too old. Paneline needs tmux 3.0 or newer (tested with 3.6a).\" >&2; exit 98;; esac; \
+case \"$v\" in \"tmux 0.\"*|\"tmux 1.\"*|\"tmux 2.\"*|\"tmux 3.0\"*) \
+echo \"Paneline: $v on this host is too old. Paneline needs tmux 3.1 or newer (tested with 3.6a).\" >&2; exit 98;; esac; \
 [ -n \"$LC_ALL$LC_CTYPE$LANG\" ] || export LANG=C.UTF-8; \
 {body}'"
     )
@@ -621,13 +667,10 @@ pub fn is_window_id(s: &str) -> bool {
     s.len() > 1 && s.starts_with('@') && s[1..].bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Session names: letters, digits, `-`, `_`, `.`; 1..=64 chars; not starting with `-`.
+/// Session names tmux can have: anything but control characters and `:`. (For a new session the
+/// UI accepts letters, digits, `-`, `_` and `.` only.)
 pub fn is_valid_session(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && !s.starts_with('-')
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+    !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(|c| c.is_control() || c == ':')
 }
 
 /// Argument for `rename-window`: no control characters; `#` doubled (tmux expands formats in names).
@@ -639,12 +682,13 @@ pub fn window_name_arg(name: &str) -> Option<String> {
 }
 
 /// Double-quoted tmux argument with every byte outside a safe set written as `\ooo`
-/// (tmux's parser decodes octal escapes in double quotes; verified on tmux 3.6a).
+/// (tmux's parser decodes octal escapes in double quotes; verified on tmux 3.6a). `~` is not
+/// safe: at the start of an argument tmux expands it to a home directory even in quotes.
 pub fn dq_octal(data: &[u8]) -> String {
     let mut s = String::with_capacity(data.len() * 2 + 2);
     s.push('"');
     for &b in data {
-        if b.is_ascii_alphanumeric() || b" .,:;-_+=/@%^&*()[]{}<>?!|~`'".contains(&b) {
+        if b.is_ascii_alphanumeric() || b" .,:;-_+=/@%^&*()[]{}<>?!|`'".contains(&b) {
             s.push(b as char);
         } else {
             s.push_str(&format!("\\{b:03o}"));
@@ -712,9 +756,39 @@ mod tests {
     #[test]
     fn attach_command_shape() {
         let c = attach_command("main");
-        assert!(c.starts_with("sh -c '") && c.ends_with("exec tmux -u -C new-session -A -s main'"));
+        assert!(c.starts_with("sh -c '"));
+        assert!(c.ends_with("echo; exec tmux -u -C new-session -A -s \"main\"'"));
         assert_eq!(c.matches('\'').count(), 2, "only the outer single quotes");
         assert!(c.contains("tmux 1.") && c.contains("$HOME/.local/bin"));
+    }
+
+    #[test]
+    fn session_names_reach_tmux_unchanged() {
+        assert!(kill_command("web.1").ends_with("tmux kill-session -t \"=web.1:\"'"));
+        // Through the user's login shell, then sh: whatever the name, one intact argument.
+        for name in [
+            "my work é",
+            "a'b\"c`d",
+            "$(touch x);&|!~",
+            "50% \\0101",
+            "-x",
+            "=zsh",
+        ] {
+            let script = format!("sh -c 'printf \"[%s]\" {}'", sh_word(name));
+            for shell in ["sh", "bash", "zsh", "csh"] {
+                let Ok(out) = std::process::Command::new(shell)
+                    .args(["-c", &script])
+                    .output()
+                else {
+                    continue; // not installed here
+                };
+                assert_eq!(
+                    String::from_utf8_lossy(&out.stdout),
+                    format!("[{name}]"),
+                    "{shell}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -995,6 +1069,23 @@ mod tests {
         let st = parse_pane_state(b"2 1 0 0 0 1 0 0 0 0 1 0 1 2").unwrap();
         let d = restore_data(&st, &[b"a".to_vec(), b"b".to_vec()], &[]);
         assert_eq!(d, b"a\r\nb\x1b[0m");
+        // on the alternate screen: history and the saved screen go to the normal one, with the
+        // cursor where it was, so leaving vim looks as it does in tmux
+        let st = parse_pane_state(b"0 0 1 0 0 1 0 0 0 0 1 0 1 2 4 1").unwrap();
+        assert_eq!(st.saved_cursor, Some((4, 1)));
+        let l = |s: &str| s.as_bytes().to_vec();
+        let d = restore_data(
+            &st,
+            &[l("h1"), l("h2"), l("A"), l("B")],
+            &[l("n1"), l("n2")],
+        );
+        assert_eq!(
+            d,
+            b"h1\r\nh2\r\nn1\r\nn2\x1b[0m\x1b[2;5H\x1b[?1049h\x1b[H\x1b[2JA\r\nB\x1b[0m"
+        );
+        // never saved: tmux prints the largest unsigned number
+        let st = parse_pane_state(b"0 0 1 0 0 1 0 0 0 0 1 0 1 2 4294967295 4294967295").unwrap();
+        assert_eq!(st.saved_cursor, None);
         let st = parse_pane_state(b"0 0 1 1 1 0 0 0 0 1 1 0 1 2").unwrap();
         let d = restore_data(
             &st,
@@ -1019,18 +1110,19 @@ mod tests {
         let cmds = send_keys_commands("%3", b"ab\r", 2);
         assert_eq!(
             cmds,
-            vec!["send-keys -t %3 -H 61 62", "send-keys -t %3 -H 0d"]
+            vec![
+                "copy-mode -q -t %3",
+                "send-keys -t %3 -H 61 62",
+                "send-keys -t %3 -H 0d"
+            ]
         );
-        assert_eq!(send_keys_commands("%3", &[0u8; 2500], 1024).len(), 3);
+        assert_eq!(send_keys_commands("%3", &[0u8; 2500], 1024).len(), 4);
         assert!(send_keys_commands("%3", b"", 1024).is_empty());
         assert!(is_pane_id("%12") && !is_pane_id("%") && !is_pane_id("%1;x") && !is_pane_id("@1"));
         assert!(is_window_id("@0") && !is_window_id("@a"));
-        assert!(
-            is_valid_session("paneline-dev_1.2")
-                && !is_valid_session("-x")
-                && !is_valid_session("a b")
-        );
-        assert!(!is_valid_session("") && !is_valid_session("a;b") && !is_valid_session("a:b"));
+        assert!(is_valid_session("paneline-dev_1.2") && is_valid_session("my work é"));
+        assert!(!is_valid_session(" ") && !is_valid_session("a\nb") && !is_valid_session("a:b"));
+        assert_eq!(dq_octal(b"~/src ~"), "\"\\176/src \\176\"");
         assert_eq!(input_bytes("a\nb", true, true), b"\x1b[200~a\rb\x1b[201~\r");
         assert_eq!(input_bytes("ls", false, false), b"ls");
         assert_eq!(input_bytes("x\r\n", false, true), b"x\r\r");

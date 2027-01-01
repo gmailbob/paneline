@@ -28,7 +28,7 @@ pub fn list_hosts(config_path: &Path) -> AppResult<Vec<HostEntry>> {
 /// Host aliases only. `include_base` is the directory relative `Include`s resolve against.
 /// The top-level file must be readable; unreadable/missing includes are skipped (as OpenSSH does).
 pub fn host_names(config_path: &Path, include_base: &Path) -> AppResult<Vec<String>> {
-    let text = std::fs::read_to_string(config_path)?;
+    let text = read_lossy(config_path)?;
     let mut st = Walk {
         base: include_base.to_path_buf(),
         visited: HashSet::new(),
@@ -38,6 +38,11 @@ pub fn host_names(config_path: &Path, include_base: &Path) -> AppResult<Vec<Stri
     st.visited.insert(canon(config_path));
     st.walk_text(&text, 0);
     Ok(st.out)
+}
+
+/// A stray byte that isn't UTF-8 (a comment in an old encoding) must not hide every host.
+fn read_lossy(path: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
 }
 
 struct Walk {
@@ -52,7 +57,7 @@ impl Walk {
         if depth > MAX_DEPTH || !self.visited.insert(canon(path)) {
             return; // too deep or already read (cycle-safe)
         }
-        if let Ok(text) = std::fs::read_to_string(path) {
+        if let Ok(text) = read_lossy(path) {
             self.walk_text(&text, depth);
         }
     }

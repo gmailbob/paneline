@@ -11,12 +11,12 @@
     target?: ConnTarget | null;
     hostId?: string | null;
   } = $props();
-  // "3.6a", "next-3.7", "master" are fine; "1.8", "2.9a" are too old for control mode.
+  // "3.6a", "next-3.7", "master" are fine; "2.9a" and "3.0a" lack commands Paneline uses.
   const tmuxOk = $derived.by(() => {
     const v = result.tmuxVersion;
     if (!v) return false;
-    const m = v.match(/(\d+)\./);
-    return !m || Number(m[1]) >= 3;
+    const m = v.match(/(\d+)\.(\d+)/);
+    return !m || Number(m[1]) > 3 || (m[1] === "3" && Number(m[2]) >= 1);
   });
   // Only what is there: no "not installed" line for an agent you don't use.
   const agents = $derived(
@@ -46,8 +46,8 @@
         {result.tmuxVersion
           ? tmuxOk
             ? result.tmuxVersion
-            : `${result.tmuxVersion} — Paneline needs tmux 3.0 or newer`
-          : "not found — tmux 3.x is required"}
+            : `${result.tmuxVersion} — Paneline needs tmux 3.1 or newer`
+          : "not found — tmux 3.1 or newer is required"}
       </dd>
       <dt>Agents</dt>
       <dd class:dim={agents.length === 0}>

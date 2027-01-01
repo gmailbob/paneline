@@ -60,6 +60,15 @@ pub struct SavedConnection {
     pub target: ConnTarget,
 }
 
+/// Hosts from both sources. `error` is set when one of them couldn't be read; the other's hosts
+/// are still there.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostList {
+    pub hosts: Vec<HostEntry>,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TestResult {

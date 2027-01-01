@@ -12,7 +12,7 @@ terminals with lag-free typing**.
   Ctrl-C, arrows, Tab, full-screen programs and menus.
 - Paneline runs the **system `ssh`** (never an SSH library): if `ssh <args>` works in the
   user's terminal it works in the app, with the same error text when it doesn't.
-- Server requirements: `sshd` + `tmux` (3.x). Nothing else is installed on the server.
+- Server requirements: `sshd` + `tmux` (3.1 or newer: `capture-pane -N`, `copy-mode -q`). Nothing else is installed on the server.
 
 Non-goals (for now): mosh-style prediction, remote file editing, Claude-specific modes,
 app themes beyond one light and one dark look, mobile.
@@ -59,7 +59,8 @@ Events (backend → UI), payloads in `types.rs`:
 ### ssh
 
 - `ssh_program()`, `base_options()` (`BatchMode=yes`, `ConnectTimeout=10`,
-  `ServerAliveInterval=15`, `ServerAliveCountMax=3`), `target_args()`, `build_command()`
+  `ServerAliveInterval=15`, `ServerAliveCountMax=3`, `RemoteCommand=none`, `ControlMaster=no`),
+  `target_args()`, `build_command()`
   are implemented in `ssh/mod.rs` and used by the tmux agent.
 - `config::list_hosts`: `Host` names from `~/.ssh/config` and `Include`d files (globs,
   relative to `~/.ssh`), skipping patterns containing `*`, `?` or starting with `!`.
@@ -98,7 +99,8 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
   tmux 3.4 and 3.5a print control characters as octal escapes); emit
   `pl://layout` after attach and whenever a window/pane/layout notification arrives (debounced).
 - Restore a pane: `capture-pane -p -e -N -t <pane> -S -2000` (and `-a` if `#{alternate_on}`),
-  `display -p -t <pane> '#{cursor_x} #{cursor_y} #{alternate_on}'`; emit `pl://restore`.
+  `display -p -t <pane>` for the cursor and the terminal modes; emit `pl://restore`. On the
+  alternate screen the captured history belongs to the normal one and is written there.
   Lines from capture-pane are joined with `\r\n`.
 - Input: typed text and raw keys go through `send-keys -t <pane> -H <hex bytes>`, chunked
   (≤ 1024 bytes per command). `send_input(bracketed=true)` means "deliver as a paste":

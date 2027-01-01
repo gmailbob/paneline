@@ -11,24 +11,29 @@ pub const TEST_TIMEOUT: Duration = Duration::from_secs(20);
 pub const TEST_SCRIPT: &str = concat!(
     "sh -c '",
     // Same PATH order as the attach command, plus Builder Toolbox (added only by interactive rc files).
-    "PATH=\"$HOME/.local/bin:$HOME/.toolbox/bin:$PATH\"; ",
-    "echo PL_OK; ",
+    "PATH=\"$HOME/.local/bin:$HOME/.toolbox/bin:$PATH:/opt/homebrew/bin:/usr/local/bin\"; ",
+    // A leading newline ends anything the shell's startup files printed without one. Then one
+    // round trip to time: the app sends a line when it sees PL_OK.
+    "echo; echo PL_OK; read -r x; echo PL_PONG; ",
+    // Where there is `timeout`, a tool that hangs costs a few seconds, not the whole test.
+    "t=; command -v timeout >/dev/null 2>&1 && t=\"timeout 5\"; ",
     "echo \"PL_OS=$(uname -sm 2>/dev/null)\"; ",
     "if [ -r /etc/os-release ]; then v=$(sed -n \"s/^PRETTY_NAME=//p\" /etc/os-release 2>/dev/null | head -n 1); ",
     "[ -n \"$v\" ] && echo \"PL_PRETTY=$v\"; fi; ",
     "v=$(sw_vers -productVersion 2>/dev/null) && [ -n \"$v\" ] && echo \"PL_MACOS=$v\"; ",
     "v=$(tmux -V 2>/dev/null) && [ -n \"$v\" ] && echo \"PL_TMUX=$v\"; ",
     "c=$(command -v claude 2>/dev/null); ",
-    "for f in \"$HOME/.claude/local/claude\" /usr/local/bin/claude; do [ -z \"$c\" ] && [ -x \"$f\" ] && c=$f; done; ",
+    "for f in \"$HOME/.claude/local/claude\"; do [ -z \"$c\" ] && [ -x \"$f\" ] && c=$f; done; ",
     "x=$(command -v codex 2>/dev/null); ",
-    "for f in /opt/homebrew/bin/codex /usr/local/bin/codex \"$HOME/.npm-global/bin/codex\"; do [ -z \"$x\" ] && [ -x \"$f\" ] && x=$f; done; ",
+    "for f in \"$HOME/.npm-global/bin/codex\"; do [ -z \"$x\" ] && [ -x \"$f\" ] && x=$f; done; ",
     // Last resort: ask the user's interactive shell (its rc files may add other dirs to PATH).
     // That can take seconds, so it isn't done for the sake of Codex alone.
     "if [ -z \"$c\" ] && [ -n \"$SHELL\" ] && command -v timeout >/dev/null 2>&1; then ",
     "for f in $(timeout 5 \"$SHELL\" -ic \"command -v claude; command -v codex\" </dev/null 2>/dev/null); do ",
     "case \"$f\" in /*/claude) c=$f ;; /*/codex) [ -z \"$x\" ] && x=$f ;; esac; done; fi; ",
-    "[ -n \"$c\" ] && v=$(\"$c\" --version 2>/dev/null | head -n 1) && [ -n \"$v\" ] && echo \"PL_CLAUDE=$v\"; ",
-    "[ -n \"$x\" ] && v=$(\"$x\" --version 2>/dev/null | head -n 1) && [ -n \"$v\" ] && echo \"PL_CODEX=$v\"; ",
+    // With the tool's own directory on PATH: an npm-installed one needs the `node` beside it.
+    "[ -n \"$c\" ] && v=$(PATH=\"${c%/*}:$PATH\" $t \"$c\" --version </dev/null 2>/dev/null | head -n 1) && [ -n \"$v\" ] && echo \"PL_CLAUDE=$v\"; ",
+    "[ -n \"$x\" ] && v=$(PATH=\"${x%/*}:$PATH\" $t \"$x\" --version </dev/null 2>/dev/null | head -n 1) && [ -n \"$v\" ] && echo \"PL_CODEX=$v\"; ",
     "exit 0'",
 );
 
@@ -60,7 +65,13 @@ pub fn parse_dump_g(text: &str) -> AppResult<HostDetails> {
                     .parse()
                     .map_err(|_| AppError::Ssh(format!("ssh -G: bad port {v:?}")))?
             }
-            "identityfile" if !v.is_empty() => d.identity_files.push(super::expand_tilde(v)),
+            "identityfile" if !v.is_empty() => {
+                // ssh lists a key once per spelling: "~/.ssh/a" and "/Users/me/.ssh/a".
+                let f = super::expand_tilde(v);
+                if !d.identity_files.contains(&f) {
+                    d.identity_files.push(f);
+                }
+            }
             "proxyjump" => d.proxy_jump = (!v.is_empty() && v != "none").then(|| v.to_string()),
             _ => {}
         }
@@ -82,7 +93,7 @@ fn bare_version(s: String) -> String {
 }
 
 /// Turn the probe's stdout into a TestResult (ok only if the PL_OK marker came back).
-pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
+pub fn parse_markers(stdout: &str, latency_ms: Option<u64>) -> TestResult {
     let (mut ok, mut uname, mut pretty, mut macos) = (false, None, None, None);
     let (mut tmux, mut claude, mut codex) = (None, None, None);
     for line in stdout.lines() {
@@ -125,7 +136,7 @@ pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
     };
     TestResult {
         ok: true,
-        latency_ms: Some(latency_ms),
+        latency_ms,
         os,
         tmux_version: tmux,
         claude_version: claude,
@@ -141,7 +152,7 @@ mod tests {
 
     #[test]
     fn dump_g() {
-        let d = parse_dump_g("user ec2-user\nhostname h.example\nport 2200\nidentityfile ~/.ssh/a\nidentityfile /abs/b\nproxyjump none\n").unwrap();
+        let d = parse_dump_g("user ec2-user\nhostname h.example\nport 2200\nidentityfile ~/.ssh/a\nidentityfile /abs/b\nidentityfile /abs/b\nproxyjump none\n").unwrap();
         assert_eq!(
             (d.hostname.as_str(), d.user.as_str(), d.port),
             ("h.example", "ec2-user", 2200)
@@ -159,7 +170,7 @@ mod tests {
     fn markers() {
         let r = parse_markers(
             "banner\r\nPL_OK\r\nPL_OS=Linux aarch64\nPL_PRETTY=\"Amazon Linux 2023\"\nPL_TMUX=tmux 3.6a\nPL_CLAUDE=2.0.1 (Claude Code)\nPL_CODEX=codex-cli 0.46.0\n",
-            42,
+            Some(42),
         );
         assert!(r.ok);
         assert_eq!(r.latency_ms, Some(42));
@@ -168,7 +179,7 @@ mod tests {
         assert_eq!(r.claude_version.as_deref(), Some("2.0.1"));
         assert_eq!(r.codex_version.as_deref(), Some("0.46.0"));
 
-        let r = parse_markers("PL_OK\nPL_OS=Darwin arm64\nPL_MACOS=15.1\n", 1);
+        let r = parse_markers("PL_OK\nPL_OS=Darwin arm64\nPL_MACOS=15.1\n", None);
         assert_eq!(r.os.as_deref(), Some("macOS 15.1 (Darwin arm64)"));
         assert_eq!((r.tmux_version, r.claude_version), (None, None));
         assert_eq!(r.codex_version, None);
@@ -176,7 +187,7 @@ mod tests {
         assert_eq!(v, "2.1.358.2171");
         assert_eq!(bare_version("unknown".into()), "unknown");
 
-        let r = parse_markers("hello\n", 1);
+        let r = parse_markers("hello\n", Some(1));
         assert!(!r.ok && r.error.is_some() && r.latency_ms.is_none());
     }
 
@@ -196,10 +207,11 @@ mod tests {
         let out = std::process::Command::new("sh")
             .arg("-c")
             .arg(TEST_SCRIPT)
+            .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
         assert!(out.status.success());
-        let r = parse_markers(&String::from_utf8_lossy(&out.stdout), 0);
+        let r = parse_markers(&String::from_utf8_lossy(&out.stdout), None);
         assert!(r.ok && r.os.is_some(), "{r:?}");
     }
 

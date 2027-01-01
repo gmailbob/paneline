@@ -144,7 +144,7 @@ const GIT_HOST = "git.example.com";
 const GIT_HIDDEN = "github.example.com";
 const PREAMBLE =
   'PATH="$HOME/.local/bin:$PATH"; v=$(tmux -V 2>/dev/null) || { echo "Paneline: tmux is not installed on this host." >&2; exit 97; }; ' +
-  'case "$v" in "tmux 0."*|"tmux 1."*|"tmux 2."*) echo "Paneline: $v on this host is too old. Paneline needs tmux 3.0 or newer (tested with 3.6a)." >&2; exit 98;; esac; ' +
+  'case "$v" in "tmux 0."*|"tmux 1."*|"tmux 2."*|"tmux 3.0"*) echo "Paneline: $v on this host is too old. Paneline needs tmux 3.1 or newer (tested with 3.6a)." >&2; exit 98;; esac; ' +
   '[ -n "$LC_ALL$LC_CTYPE$LANG" ] || export LANG=C.UTF-8; ';
 const LIST_SCRIPT =
   `sh -c '${PREAMBLE}out=$(tmux -u list-sessions -F "#{session_name}\x1f#{session_windows}\x1f#{session_attached}\x1f#{session_created}\x1f#{session_activity}" 2>&1) && printf "%s\\n" "$out" || ` +
@@ -465,15 +465,18 @@ export function createMockBackend(): { api: Api; events: Events } {
     [...conns.values()].filter((c) => c.host === host && c.session === session);
 
   const api: Api = {
-    listHosts: async () => [
-      ...sshConfigHosts,
-      ...saved.map((s): HostEntry => ({
-        id: s.id,
-        name: s.name,
-        source: "saved",
-        target: s.target,
-      })),
-    ],
+    listHosts: async () => ({
+      hosts: [
+        ...sshConfigHosts,
+        ...saved.map((s): HostEntry => ({
+          id: s.id,
+          name: s.name,
+          source: "saved",
+          target: s.target,
+        })),
+      ],
+      error: null,
+    }),
     resolveHost: async (target: ConnTarget): Promise<HostDetails> => {
       await delay(120);
       if (target.kind === "alias" && target.alias === "broken")

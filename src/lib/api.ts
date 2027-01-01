@@ -22,6 +22,11 @@ export interface HostEntry {
   source: HostSource;
   target: ConnTarget;
 }
+/** `error`: one of the two sources couldn't be read; the other's hosts are still there. */
+export interface HostList {
+  hosts: HostEntry[];
+  error: string | null;
+}
 export interface HostDetails {
   hostname: string;
   user: string;
@@ -120,7 +125,7 @@ export interface RestoreEvent {
 }
 
 export const api = {
-  listHosts: () => invoke<HostEntry[]>("list_hosts"),
+  listHosts: () => invoke<HostList>("list_hosts"),
   resolveHost: (target: ConnTarget) =>
     invoke<HostDetails>("resolve_host", { target }),
   parseSshCommand: (cmdline: string) =>
