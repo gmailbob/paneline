@@ -20,11 +20,15 @@ pub const TEST_SCRIPT: &str = concat!(
     "v=$(tmux -V 2>/dev/null) && [ -n \"$v\" ] && echo \"PL_TMUX=$v\"; ",
     "c=$(command -v claude 2>/dev/null); ",
     "for f in \"$HOME/.claude/local/claude\" /usr/local/bin/claude; do [ -z \"$c\" ] && [ -x \"$f\" ] && c=$f; done; ",
+    "x=$(command -v codex 2>/dev/null); ",
+    "for f in /opt/homebrew/bin/codex /usr/local/bin/codex \"$HOME/.npm-global/bin/codex\"; do [ -z \"$x\" ] && [ -x \"$f\" ] && x=$f; done; ",
     // Last resort: ask the user's interactive shell (its rc files may add other dirs to PATH).
+    // That can take seconds, so it isn't done for the sake of Codex alone.
     "if [ -z \"$c\" ] && [ -n \"$SHELL\" ] && command -v timeout >/dev/null 2>&1; then ",
-    "c=$(timeout 5 \"$SHELL\" -ic \"command -v claude\" </dev/null 2>/dev/null | tail -n 1); ",
-    "case \"$c\" in /*) ;; *) c= ;; esac; fi; ",
+    "for f in $(timeout 5 \"$SHELL\" -ic \"command -v claude; command -v codex\" </dev/null 2>/dev/null); do ",
+    "case \"$f\" in /*/claude) c=$f ;; /*/codex) [ -z \"$x\" ] && x=$f ;; esac; done; fi; ",
     "[ -n \"$c\" ] && v=$(\"$c\" --version 2>/dev/null | head -n 1) && [ -n \"$v\" ] && echo \"PL_CLAUDE=$v\"; ",
+    "[ -n \"$x\" ] && v=$(\"$x\" --version 2>/dev/null | head -n 1) && [ -n \"$v\" ] && echo \"PL_CODEX=$v\"; ",
     "exit 0'",
 );
 
@@ -67,10 +71,20 @@ pub fn parse_dump_g(text: &str) -> AppResult<HostDetails> {
     Ok(d)
 }
 
+/// The number in `<tool> --version` output, which comes as "2.0.1 (Claude Code)",
+/// "claude 2.1.358.2171 (ASBX Claude Code, channel stable)" or "codex-cli 0.46.0". Output without
+/// a number is kept as it is.
+fn bare_version(s: String) -> String {
+    s.split_whitespace()
+        .find(|w| w.starts_with(|c: char| c.is_ascii_digit()))
+        .map(str::to_string)
+        .unwrap_or(s)
+}
+
 /// Turn the probe's stdout into a TestResult (ok only if the PL_OK marker came back).
 pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
-    let (mut ok, mut uname, mut pretty, mut macos, mut tmux, mut claude) =
-        (false, None, None, None, None, None);
+    let (mut ok, mut uname, mut pretty, mut macos) = (false, None, None, None);
+    let (mut tmux, mut claude, mut codex) = (None, None, None);
     for line in stdout.lines() {
         let line = line.trim_end_matches('\r');
         if line == "PL_OK" {
@@ -92,7 +106,8 @@ pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
             }
             "PL_MACOS" => macos = v.map(|s| format!("macOS {s}")),
             "PL_TMUX" => tmux = v.map(|s| s.strip_prefix("tmux ").unwrap_or(&s).to_string()),
-            "PL_CLAUDE" => claude = v,
+            "PL_CLAUDE" => claude = v.map(bare_version),
+            "PL_CODEX" => codex = v.map(bare_version),
             _ => {}
         }
     }
@@ -114,6 +129,7 @@ pub fn parse_markers(stdout: &str, latency_ms: u64) -> TestResult {
         os,
         tmux_version: tmux,
         claude_version: claude,
+        codex_version: codex,
         error: None,
     }
 }
@@ -142,18 +158,23 @@ mod tests {
     #[test]
     fn markers() {
         let r = parse_markers(
-            "banner\r\nPL_OK\r\nPL_OS=Linux aarch64\nPL_PRETTY=\"Amazon Linux 2023\"\nPL_TMUX=tmux 3.6a\nPL_CLAUDE=2.0.1 (Claude Code)\n",
+            "banner\r\nPL_OK\r\nPL_OS=Linux aarch64\nPL_PRETTY=\"Amazon Linux 2023\"\nPL_TMUX=tmux 3.6a\nPL_CLAUDE=2.0.1 (Claude Code)\nPL_CODEX=codex-cli 0.46.0\n",
             42,
         );
         assert!(r.ok);
         assert_eq!(r.latency_ms, Some(42));
         assert_eq!(r.os.as_deref(), Some("Amazon Linux 2023 (Linux aarch64)"));
         assert_eq!(r.tmux_version.as_deref(), Some("3.6a"));
-        assert_eq!(r.claude_version.as_deref(), Some("2.0.1 (Claude Code)"));
+        assert_eq!(r.claude_version.as_deref(), Some("2.0.1"));
+        assert_eq!(r.codex_version.as_deref(), Some("0.46.0"));
 
         let r = parse_markers("PL_OK\nPL_OS=Darwin arm64\nPL_MACOS=15.1\n", 1);
         assert_eq!(r.os.as_deref(), Some("macOS 15.1 (Darwin arm64)"));
         assert_eq!((r.tmux_version, r.claude_version), (None, None));
+        assert_eq!(r.codex_version, None);
+        let v = bare_version("claude 2.1.358.2171 (ASBX Claude Code, channel stable)".into());
+        assert_eq!(v, "2.1.358.2171");
+        assert_eq!(bare_version("unknown".into()), "unknown");
 
         let r = parse_markers("hello\n", 1);
         assert!(!r.ok && r.error.is_some() && r.latency_ms.is_none());

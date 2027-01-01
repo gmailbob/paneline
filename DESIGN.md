@@ -78,7 +78,8 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
 - `store::Store`: JSON array in `<app config dir>/connections.json`, atomic write
   (temp file + rename).
 - `test_connection`: one `ssh` round trip with a remote script printing markers
-  (`uname -sm`, `/etc/os-release` PRETTY_NAME, `tmux -V`, `claude --version`), 20 s timeout;
+  (`uname -sm`, `/etc/os-release` PRETTY_NAME, `tmux -V`, `claude --version`,
+  `codex --version`), 20 s timeout;
   `error` = ssh's stderr verbatim when it fails.
 
 ### tmux (control mode)

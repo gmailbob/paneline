@@ -25,7 +25,7 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
    connections you saved with **New connection** (a form, or paste an `ssh …` command).
    Hosts you don't use as shells (git-only servers, for example) can be hidden from the row's
    hover button or right-click menu; they move to a collapsed **Hidden** group.
-2. **Test** shows latency, OS, tmux and Claude Code versions, or ssh's own error text.
+2. **Test** shows latency, OS, tmux version and the coding agents it finds (Claude Code, Codex), or ssh's own error text.
 3. **Connect** attaches to (or creates) the tmux session, `paneline` by default. The
    **Sessions** list under it shows every tmux session on the host, to attach to or end one.
    It loads by itself only for hosts that have worked before; otherwise click **Load sessions**,

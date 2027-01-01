@@ -188,6 +188,7 @@
           os: null,
           tmuxVersion: null,
           claudeVersion: null,
+          codexVersion: null,
           error: errText(e),
         };
     } finally {

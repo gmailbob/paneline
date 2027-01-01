@@ -561,6 +561,7 @@ export function createMockBackend(): { api: Api; events: Events } {
           os: null,
           tmuxVersion: null,
           claudeVersion: null,
+          codexVersion: null,
           error: gitRefusal(TEST_SCRIPT),
         };
       if (target.kind === "alias" && target.alias === "devbox")
@@ -569,7 +570,8 @@ export function createMockBackend(): { api: Api; events: Events } {
           latencyMs: 38,
           os: "Linux x86_64 · Ubuntu 24.04.1 LTS",
           tmuxVersion: "tmux 3.4",
-          claudeVersion: "2.1.3 (Claude Code)",
+          claudeVersion: "2.1.3",
+          codexVersion: "0.46.0",
           error: null,
         };
       return {
@@ -578,6 +580,7 @@ export function createMockBackend(): { api: Api; events: Events } {
         os: null,
         tmuxVersion: null,
         claudeVersion: null,
+        codexVersion: null,
         error:
           target.kind === "manual" && target.proxyJump
             ? SSH_ERROR

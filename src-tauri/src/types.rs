@@ -67,7 +67,9 @@ pub struct TestResult {
     pub latency_ms: Option<u64>,
     pub os: Option<String>,
     pub tmux_version: Option<String>,
+    /// Coding agents found on the host; bare version numbers.
     pub claude_version: Option<String>,
+    pub codex_version: Option<String>,
     /// ssh's own stderr (verbatim, trimmed) when the test failed.
     pub error: Option<String>,
 }

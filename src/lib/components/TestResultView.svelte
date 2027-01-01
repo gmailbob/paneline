@@ -18,6 +18,13 @@
     const m = v.match(/(\d+)\./);
     return !m || Number(m[1]) >= 3;
   });
+  // Only what is there: no "not installed" line for an agent you don't use.
+  const agents = $derived(
+    [
+      result.claudeVersion && `Claude Code ${result.claudeVersion}`,
+      result.codexVersion && `Codex ${result.codexVersion}`,
+    ].filter(Boolean),
+  );
 </script>
 
 {#if result.ok}
@@ -42,9 +49,9 @@
             : `${result.tmuxVersion} — Paneline needs tmux 3.0 or newer`
           : "not found — tmux 3.x is required"}
       </dd>
-      <dt>claude</dt>
-      <dd class:dim={!result.claudeVersion}>
-        {result.claudeVersion ?? "not installed"}
+      <dt>Agents</dt>
+      <dd class:dim={agents.length === 0}>
+        {agents.join(" · ") || "none found"}
       </dd>
     </dl>
   </div>

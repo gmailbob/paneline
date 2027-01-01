@@ -39,7 +39,9 @@ export interface TestResult {
   latencyMs: number | null;
   os: string | null;
   tmuxVersion: string | null;
+  /** Coding agents found on the host; bare version numbers. */
   claudeVersion: string | null;
+  codexVersion: string | null;
   error: string | null;
 }
 
