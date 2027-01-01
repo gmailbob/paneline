@@ -24,6 +24,8 @@ pub struct Settings {
     /// The chosen preset is a dark one, so the app is dark too. Written by the UI (which knows
     /// the presets); read at launch, before the UI has loaded.
     pub dark: bool,
+    /// The left panel is closed.
+    pub sidebar_hidden: bool,
 }
 
 /// Font sizes the UI offers.
@@ -142,6 +144,18 @@ mod tests {
             (Some("jetbrains-mono"), Some(15))
         );
         assert_eq!(s.terminal_theme.as_deref(), Some("one-dark"));
+        assert!(!s.dark && !s.sidebar_hidden);
+        st.update(|s| {
+            s.dark = true;
+            s.sidebar_hidden = true;
+        })
+        .unwrap();
+        let s = st.get().unwrap();
+        assert!(s.dark && s.sidebar_hidden);
+        // Written by an older version: the new fields default to off.
+        std::fs::write(dir.join("settings.json"), r#"{"terminalTheme":"one-dark"}"#).unwrap();
+        let s = st.get().unwrap();
+        assert!(!s.dark && !s.sidebar_hidden && s.terminal_theme.is_some());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

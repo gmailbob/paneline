@@ -128,7 +128,7 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
 
 ### settings
 
-- `get_settings`, `set_host_hidden`, `mark_host_working`; stored in
+- `get_settings`, `set_host_hidden`, `mark_host_working`, `set_sidebar_hidden`; stored in
   `<app config dir>/settings.json` (`hiddenHosts`, `workingHosts`, host ids from `HostEntry.id`).
 - `set_appearance(dark)` sets the window's light / dark appearance and remembers it. At launch the
   window is created in `lib.rs` with it, and the page gets the saved settings in
@@ -140,7 +140,7 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
 
 ## UI
 
-- Left sidebar: Hosts (from ssh config + saved), "New connection" (form / paste-a-command
+- Left sidebar (⌘B closes / reopens it): Hosts (from ssh config + saved), "New connection" (form / paste-a-command
   tab, Test button showing ssh's own error text), active connection with status dot.
 - Main: tab bar of tmux windows (+ new window), pane switcher when a window has several panes
   (only the active pane is rendered in v1), xterm.js terminal (fit addon), reconnect banner.

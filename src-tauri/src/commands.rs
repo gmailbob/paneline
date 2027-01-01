@@ -277,3 +277,12 @@ pub fn set_appearance(
     }
     Ok(())
 }
+
+/// Open or close the left panel. Returns the updated settings.
+#[tauri::command]
+pub fn set_sidebar_hidden(
+    state: State<'_, AppState>,
+    hidden: bool,
+) -> AppResult<crate::settings::Settings> {
+    state.settings.update(|s| s.sidebar_hidden = hidden)
+}

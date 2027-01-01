@@ -5,6 +5,7 @@
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import AppearancePicker from "./AppearancePicker.svelte";
+  import SidebarToggle from "./SidebarToggle.svelte";
 
   let { onnew }: { onnew: () => void } = $props();
 
@@ -179,7 +180,8 @@
 
 <aside class="sidebar">
   <header class="brand">
-    <span>Persistent tmux manager</span>
+    <span class="brand-name">Persistent tmux manager</span>
+    <SidebarToggle />
   </header>
 
   <div class="scroll">
@@ -358,10 +360,19 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 16px 16px 12px;
+    height: 40px;
+    margin-bottom: 6px;
+    padding: 0 8px 0 16px;
     font-weight: 600;
     font-size: 14px;
     letter-spacing: -0.01em;
+  }
+  .brand-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .scroll {
     flex: 1;

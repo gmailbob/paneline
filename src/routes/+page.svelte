@@ -9,6 +9,7 @@
   import Composer from "$lib/components/Composer.svelte";
   import ConnectionError from "$lib/components/ConnectionError.svelte";
   import ErrorView from "$lib/components/ErrorView.svelte";
+  import SidebarToggle from "$lib/components/SidebarToggle.svelte";
 
   let dialogOpen = $state(false);
 
@@ -60,6 +61,12 @@
       dialogOpen = true;
       return;
     }
+    if (k === "b") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) void app.toggleSidebar();
+      return;
+    }
     if (!shown) return;
     if (k === "t") {
       e.preventDefault();
@@ -82,7 +89,9 @@
 <svelte:window onkeydowncapture={onkeydown} />
 
 <div class="app">
-  <Sidebar onnew={() => (dialogOpen = true)} />
+  {#if !app.settings.sidebarHidden}
+    <Sidebar onnew={() => (dialogOpen = true)} />
+  {/if}
 
   {#snippet notice()}
     {#if app.notice}
@@ -97,6 +106,9 @@
   {/snippet}
 
   <main>
+    {#if app.settings.sidebarHidden && !shown}
+      <div class="topbar"><SidebarToggle /></div>
+    {/if}
     {#if shown}
       <WindowTabs conn={shown} />
       {@render notice()}
@@ -186,6 +198,13 @@
     flex-direction: column;
     min-height: 0;
     background: var(--surface);
+  }
+  .topbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    height: 40px;
+    padding: 0 10px;
   }
   .banner {
     display: flex;

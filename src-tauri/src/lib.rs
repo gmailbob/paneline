@@ -95,6 +95,7 @@ pub fn run() {
             commands::set_terminal_theme,
             commands::set_terminal_font,
             commands::set_appearance,
+            commands::set_sidebar_hidden,
             commands::set_tray_status,
             commands::notify,
             commands::set_attention_count,

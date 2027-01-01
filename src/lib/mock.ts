@@ -102,6 +102,7 @@ export const MOCK_VIEWS = [
   "notLoaded",
   "appearance",
   "themeDark",
+  "sidebarHidden",
 ] as const;
 export type MockView = (typeof MOCK_VIEWS)[number];
 
@@ -200,6 +201,7 @@ export function createMockBackend(): { api: Api; events: Events } {
     terminalFont: null,
     terminalFontSize: null,
     dark: false,
+    sidebarHidden: view === "sidebarHidden",
   };
   const copySettings = (): Settings => ({
     ...settings,
@@ -633,6 +635,11 @@ export function createMockBackend(): { api: Api; events: Events } {
     },
     setAppearance: async (dark: boolean) => {
       settings = { ...settings, dark };
+    },
+    setSidebarHidden: async (hidden: boolean) => {
+      await delay(40);
+      settings = { ...settings, sidebarHidden: hidden };
+      return copySettings();
     },
     setTrayStatus: async () => {},
     notify: async (title: string, body: string) => {

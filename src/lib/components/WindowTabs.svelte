@@ -4,6 +4,7 @@
   import { activeWindow, app, type Conn } from "$lib/stores/app.svelte";
   import ConfirmButton from "./ConfirmButton.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import SidebarToggle from "./SidebarToggle.svelte";
 
   let { conn }: { conn: Conn } = $props();
 
@@ -97,6 +98,7 @@
 </script>
 
 <div class="bar">
+  {#if app.settings.sidebarHidden}<SidebarToggle />{/if}
   {#if conn.windows.length === 0}
     <div class="title">
       <span class="label">{conn.label}</span>

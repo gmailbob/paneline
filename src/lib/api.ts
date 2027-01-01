@@ -64,6 +64,8 @@ export interface Settings {
   terminalFontSize: number | null;
   /** The chosen preset is dark (kept by `setAppearance`, read by the backend at launch). */
   dark: boolean;
+  /** The left panel is closed. */
+  sidebarHidden: boolean;
 }
 export interface PaneInfo {
   id: string;
@@ -156,6 +158,8 @@ export const api = {
     invoke<Settings>("set_terminal_font", { font, size }),
   /** Light or dark title bar and menus, matching the terminal preset; kept for the next launch. */
   setAppearance: (dark: boolean) => invoke<void>("set_appearance", { dark }),
+  setSidebarHidden: (hidden: boolean) =>
+    invoke<Settings>("set_sidebar_hidden", { hidden }),
   connect: (target: ConnTarget, session?: string) =>
     invoke<string>("connect", { target, session: session ?? null }),
   disconnect: (connId: string) => invoke<void>("disconnect", { connId }),

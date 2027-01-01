@@ -61,6 +61,7 @@ const noSettings = (): Settings => ({
   terminalFont: null,
   terminalFontSize: null,
   dark: false,
+  sidebarHidden: false,
 });
 
 declare global {
@@ -199,6 +200,14 @@ class AppStore {
       if (a) best = a;
     }
     return best;
+  }
+
+  /** Strongest attention state among the connections that aren't shown (for the closed panel). */
+  get elsewhereAttention(): "output" | "bell" | undefined {
+    const states = this.conns
+      .filter((c) => c !== this.shown)
+      .map((c) => this.connAttention(c));
+    return states.find((a) => a === "bell") ?? states.find((a) => a);
   }
 
   /** Output from a pane: mark its window if it isn't in view; notify on a background bell. */
@@ -474,6 +483,16 @@ class AppStore {
           this.settings.terminalFontSize,
         ),
       "the terminal font",
+    );
+  }
+
+  /** Close or reopen the left panel (⌘B), remembered across launches. */
+  async toggleSidebar(): Promise<void> {
+    this.settings.sidebarHidden = !this.settings.sidebarHidden;
+    await this.persist(
+      ["sidebarHidden"],
+      () => api.setSidebarHidden(this.settings.sidebarHidden),
+      "the panel’s state",
     );
   }
 
