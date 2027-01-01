@@ -200,14 +200,14 @@
     flex: none;
   }
   .banner.warn {
-    background: #fdf8ea;
-    border-bottom-color: #f0e3bd;
-    color: #6f5200;
+    background: var(--warn-bg);
+    border-bottom-color: var(--warn-border);
+    color: var(--warn-text);
   }
   .banner.err {
-    background: #fdf2f2;
-    border-bottom-color: #f2d5d5;
-    color: #a32626;
+    background: var(--err-bg);
+    border-bottom-color: var(--err-border);
+    color: var(--err-text);
   }
   .text {
     flex: 1;
@@ -267,7 +267,7 @@
     cursor: default;
   }
   .link:hover {
-    background: rgba(0, 0, 0, 0.06);
+    background: var(--hover-tint);
   }
   .link:focus-visible {
     outline: 2px solid var(--focus-ring);

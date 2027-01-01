@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Paneline",
         "width": 1200,
         "height": 780,

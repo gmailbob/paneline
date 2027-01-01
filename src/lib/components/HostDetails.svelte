@@ -517,7 +517,7 @@
     padding: 10px 12px;
     border: 1px solid color-mix(in srgb, var(--red) 22%, var(--border));
     border-radius: var(--radius);
-    background: color-mix(in srgb, var(--red) 4%, white);
+    background: color-mix(in srgb, var(--red) 4%, var(--surface));
     color: var(--text-1);
     font-family: var(--mono);
     font-size: 12px;
@@ -671,7 +671,7 @@
     border-top: 1px solid var(--border);
   }
   .sess.mine {
-    background: color-mix(in srgb, var(--accent) 4%, white);
+    background: color-mix(in srgb, var(--accent) 4%, var(--surface));
     box-shadow: inset 2px 0 0 var(--accent);
   }
   .sess-info {
@@ -711,8 +711,8 @@
   }
   .tag.att {
     border-color: color-mix(in srgb, var(--green) 40%, var(--border));
-    background: color-mix(in srgb, var(--green) 9%, white);
-    color: #17733d;
+    background: color-mix(in srgb, var(--green) 9%, var(--surface));
+    color: var(--green-text);
   }
   .sess-meta {
     color: var(--text-3);
@@ -732,7 +732,7 @@
   }
   .btn.kill:hover:not(:disabled) {
     border-color: color-mix(in srgb, var(--red) 45%, var(--border-strong));
-    background: color-mix(in srgb, var(--red) 6%, white);
+    background: color-mix(in srgb, var(--red) 6%, var(--surface));
   }
   .spinner.sm {
     width: 10px;

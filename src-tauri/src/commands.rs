@@ -240,3 +240,40 @@ pub fn set_terminal_font(
         s.terminal_font_size = size;
     })
 }
+
+/// Light or dark title bar and menus (app-wide on macOS).
+pub fn theme(dark: bool) -> tauri::Theme {
+    if dark {
+        tauri::Theme::Dark
+    } else {
+        tauri::Theme::Light
+    }
+}
+
+/// What shows until the page has drawn itself: `--surface` in src/app.css.
+pub fn background(dark: bool) -> tauri::window::Color {
+    if dark {
+        tauri::window::Color(0x1f, 0x20, 0x24, 0xff)
+    } else {
+        tauri::window::Color(0xff, 0xff, 0xff, 0xff)
+    }
+}
+
+/// The app follows the terminal preset: `dark` is whether that is a dark one. Remembered for
+/// the next launch.
+#[tauri::command]
+pub fn set_appearance(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    dark: bool,
+) -> AppResult<()> {
+    use tauri::Manager as _;
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_theme(Some(theme(dark)));
+        let _ = w.set_background_color(Some(background(dark)));
+    }
+    if state.settings.get()?.dark != dark {
+        state.settings.update(|s| s.dark = dark)?;
+    }
+    Ok(())
+}

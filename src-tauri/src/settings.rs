@@ -21,6 +21,9 @@ pub struct Settings {
     pub terminal_font: Option<String>,
     /// Terminal font size in points; None = the default (13).
     pub terminal_font_size: Option<u8>,
+    /// The chosen preset is a dark one, so the app is dark too. Written by the UI (which knows
+    /// the presets); read at launch, before the UI has loaded.
+    pub dark: bool,
 }
 
 /// Font sizes the UI offers.

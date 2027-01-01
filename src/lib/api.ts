@@ -62,6 +62,8 @@ export interface Settings {
   terminalFont: string | null;
   /** Terminal font size in points (10–20); null = default. */
   terminalFontSize: number | null;
+  /** The chosen preset is dark (kept by `setAppearance`, read by the backend at launch). */
+  dark: boolean;
 }
 export interface PaneInfo {
   id: string;
@@ -152,6 +154,8 @@ export const api = {
     invoke<void>("set_tray_status", { connected, total }),
   setTerminalFont: (font: string | null, size: number | null) =>
     invoke<Settings>("set_terminal_font", { font, size }),
+  /** Light or dark title bar and menus, matching the terminal preset; kept for the next launch. */
+  setAppearance: (dark: boolean) => invoke<void>("set_appearance", { dark }),
   connect: (target: ConnTarget, session?: string) =>
     invoke<string>("connect", { target, session: session ?? null }),
   disconnect: (connId: string) => invoke<void>("disconnect", { connId }),

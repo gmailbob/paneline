@@ -112,8 +112,8 @@
     border-radius: 8px;
     background: var(--surface);
     box-shadow:
-      0 8px 24px rgba(20, 24, 32, 0.14),
-      0 1px 3px rgba(20, 24, 32, 0.08);
+      0 8px 24px var(--shadow),
+      0 1px 3px var(--shadow-near);
     display: flex;
     flex-direction: column;
     outline: none;

@@ -112,15 +112,10 @@
   </button>
 
   {#if open}
-    <div
-      class="pop"
-      bind:this={pop}
-      role="dialog"
-      aria-label="Terminal appearance"
-    >
+    <div class="pop" bind:this={pop} role="dialog" aria-label="Appearance">
       <header>
-        <span class="title">Terminal appearance</span>
-        <span class="sub">Applies to all terminals</span>
+        <span class="title">Appearance</span>
+        <span class="sub">The app turns light or dark with the terminal</span>
       </header>
       {#each groups as g (g.label)}
         <div class="group" role="radiogroup" aria-label={`${g.label} themes`}>
@@ -259,8 +254,8 @@
     border-radius: 10px;
     background: var(--surface);
     box-shadow:
-      0 12px 32px rgba(15, 18, 25, 0.16),
-      0 2px 6px rgba(15, 18, 25, 0.08);
+      0 12px 32px var(--shadow),
+      0 2px 6px var(--shadow-near);
   }
   header {
     display: flex;
@@ -319,8 +314,8 @@
     gap: 2px;
     padding: 6px 7px 7px;
     border-radius: 5px;
-    /* Keeps a white preview distinguishable from the white card. */
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.07);
+    /* Keeps a preview in the card's own colour distinguishable from it. */
+    box-shadow: inset 0 0 0 1px var(--hover-tint);
     font-size: 10px;
     line-height: 13px;
     white-space: nowrap;

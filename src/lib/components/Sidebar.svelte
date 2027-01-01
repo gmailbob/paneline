@@ -459,8 +459,8 @@
     opacity: 0.7;
   }
   .att.bell {
-    background: #f08c00;
-    box-shadow: 0 0 0 2px color-mix(in srgb, #f08c00 25%, transparent);
+    background: var(--attention);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--attention) 25%, transparent);
   }
   /* Host-kind badges: same rounded tile, different glyph and colour. */
   .badge {
@@ -491,7 +491,7 @@
   }
   .badge.saved {
     border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
-    background: color-mix(in srgb, var(--accent) 8%, white);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
     color: var(--accent);
     font-family: var(--font);
     font-size: 11px;

@@ -108,7 +108,7 @@
     padding: 10px 12px;
     border: 1px solid color-mix(in srgb, var(--red) 22%, var(--border));
     border-radius: var(--radius);
-    background: color-mix(in srgb, var(--red) 4%, white);
+    background: color-mix(in srgb, var(--red) 4%, var(--surface));
   }
   .summary {
     margin: 0;
@@ -122,7 +122,7 @@
   code {
     padding: 0 3px;
     border-radius: 4px;
-    background: rgba(0, 0, 0, 0.05);
+    background: var(--hover-tint);
     font-family: var(--mono);
     font-size: 0.92em;
   }

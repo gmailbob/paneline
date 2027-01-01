@@ -1,4 +1,5 @@
-// Terminal colour presets (terminal area only; the app chrome stays light). Ids are lowercase
+// Terminal colour presets. Their colours are for the terminal area only; the rest of the app has
+// one light and one dark look (app.css) and uses the one that goes with `isDark`. Ids are lowercase
 // slugs persisted in settings.json via api.setTerminalTheme; `null` there means the default.
 // Palettes are the published ones of each theme: the 16 ANSI colours, background, foreground
 // and cursor as the theme ships them for terminals (One Light and Everforest map their editor

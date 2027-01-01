@@ -364,10 +364,10 @@
     width: min(520px, calc(100vw - 48px));
     background: var(--surface);
     color: var(--text-1);
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+    box-shadow: 0 12px 32px var(--shadow);
   }
   dialog::backdrop {
-    background: rgba(15, 23, 42, 0.18);
+    background: var(--backdrop);
   }
   .panel {
     display: flex;
@@ -451,8 +451,8 @@
     padding: 10px 12px;
     border: 1px solid color-mix(in srgb, var(--red) 25%, var(--border));
     border-radius: var(--radius);
-    background: color-mix(in srgb, var(--red) 4%, white);
-    color: #a32626;
+    background: color-mix(in srgb, var(--red) 4%, var(--surface));
+    color: var(--err-text);
     font-family: var(--mono);
     font-size: 12px;
     white-space: pre-wrap;

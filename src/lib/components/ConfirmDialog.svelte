@@ -81,10 +81,10 @@
     width: min(380px, calc(100vw - 48px));
     background: var(--surface);
     color: var(--text-1);
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+    box-shadow: 0 12px 32px var(--shadow);
   }
   dialog::backdrop {
-    background: rgba(15, 23, 42, 0.18);
+    background: var(--backdrop);
   }
   .panel {
     display: flex;
@@ -113,6 +113,6 @@
     background: var(--red);
   }
   .btn.danger:hover:not(:disabled) {
-    background: #c22f2f;
+    background: var(--red-strong);
   }
 </style>

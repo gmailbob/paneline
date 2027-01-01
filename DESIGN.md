@@ -15,7 +15,7 @@ terminals with lag-free typing**.
 - Server requirements: `sshd` + `tmux` (3.x). Nothing else is installed on the server.
 
 Non-goals (for now): mosh-style prediction, remote file editing, Claude-specific modes,
-a dark app theme (the terminal has colour presets, `src/lib/themes.ts`), mobile.
+app themes beyond one light and one dark look, mobile.
 
 ## Layout
 
@@ -37,8 +37,9 @@ Rules for everyone:
 - Do not edit files owned by another agent. Adding a dependency is fine (`cargo add` /
   `npm install`), mention it in your report.
 - No listening sockets, no TCP servers. The Vite dev server is loopback-only (`127.0.0.1:1420`).
-- App chrome is light only; terminal colours come from presets in `src/lib/themes.ts`
-  (saved as `terminalTheme` in settings.json).
+- Terminal colours come from presets in `src/lib/themes.ts` (saved as `terminalTheme` in
+  settings.json). The app chrome has one light and one dark look and follows the preset's
+  `isDark`: use the variables in `app.css`, never literal colours.
 - Do not commit; the architect commits.
 
 ## Backend contract
@@ -129,6 +130,11 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
 
 - `get_settings`, `set_host_hidden`, `mark_host_working`; stored in
   `<app config dir>/settings.json` (`hiddenHosts`, `workingHosts`, host ids from `HostEntry.id`).
+- `set_appearance(dark)` sets the window's light / dark appearance and remembers it. At launch the
+  window is created in `lib.rs` with it, and the page gets the saved settings in
+  `__PANELINE_SETTINGS__` before it loads, so the first frame already looks right.
+- The window's size and position are kept by `tauri-plugin-window-state` (not its visibility: the
+  app is often quit while its window is closed to the Dock).
 - The UI only runs `list_sessions` automatically for hosts in `workingHosts`; a host is added
   after a successful Test, session listing or connect.
 

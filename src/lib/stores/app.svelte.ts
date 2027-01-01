@@ -53,6 +53,31 @@ export type View =
   | { kind: "host"; hostId: string }
   | { kind: "conn"; uid: number };
 
+const noSettings = (): Settings => ({
+  hiddenHosts: [],
+  mutedHosts: [],
+  workingHosts: [],
+  terminalTheme: null,
+  terminalFont: null,
+  terminalFontSize: null,
+  dark: false,
+});
+
+declare global {
+  interface Window {
+    /** The saved settings, put there by the backend before the page loads (lib.rs). */
+    __PANELINE_SETTINGS__?: Settings;
+  }
+}
+/** Settings known from the start, so the first frame is already right; not in the mock. */
+const initialSettings = (): Settings | undefined =>
+  typeof window === "undefined" ? undefined : window.__PANELINE_SETTINGS__;
+
+/** Light or dark page (the variables in app.css). */
+function paintTheme(dark: boolean): void {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+
 export const SESSION_RE = /^[A-Za-z0-9_.-]+$/;
 /** Session name used when the user doesn't pick one (same default as the backend). */
 export const DEFAULT_SESSION = "paneline";
@@ -97,14 +122,8 @@ class AppStore {
   hosts = $state<HostEntry[]>([]);
   hostsError = $state<string | null>(null);
   hostsLoaded = $state(false);
-  settings = $state<Settings>({
-    hiddenHosts: [],
-    mutedHosts: [],
-    workingHosts: [],
-    terminalTheme: null,
-    terminalFont: null,
-    terminalFontSize: null,
-  });
+  settings = $state<Settings>(initialSettings() ?? noSettings());
+  settingsLoaded = $state(initialSettings() !== undefined);
   /** Sidebar "Hidden" group expanded (remembered for the session only). */
   hiddenOpen = $state(false);
   conns = $state<Conn[]>([]);
@@ -139,14 +158,7 @@ class AppStore {
   >();
   private resizeTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Settings as last confirmed by the backend, and the fields with a write in flight. */
-  private saved: Settings = {
-    hiddenHosts: [],
-    mutedHosts: [],
-    workingHosts: [],
-    terminalTheme: null,
-    terminalFont: null,
-    terminalFontSize: null,
-  };
+  private saved: Settings = initialSettings() ?? noSettings();
   private saving = new Set<keyof Settings>();
   private scanners = new Map<string, AlertScanner>();
   private lastNotified = new Map<string, number>();
@@ -273,6 +285,13 @@ class AppStore {
     // The terminals follow the selected preset, including optimistic changes from the picker.
     $effect.root(() => {
       $effect(() => terminals.setTheme(this.termPreset.theme));
+      // So does the rest of the window, as far as light or dark goes.
+      $effect(() => {
+        if (!this.settingsLoaded) return;
+        const dark = this.termPreset.isDark;
+        paintTheme(dark);
+        api.setAppearance(dark).catch(() => {});
+      });
       // Viewing a window clears its mark (once the app is in front).
       $effect(() => {
         const v = this.view;
@@ -372,6 +391,8 @@ class AppStore {
       this.adopt(s);
     } catch (e) {
       this.flash(`Couldn’t read Paneline’s settings: ${errText(e)}`);
+    } finally {
+      this.settingsLoaded = true;
     }
   }
 

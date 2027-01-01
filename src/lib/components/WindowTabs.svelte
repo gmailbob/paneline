@@ -325,8 +325,8 @@
     opacity: 0.7;
   }
   .att.bell {
-    background: #f08c00;
-    box-shadow: 0 0 0 2px color-mix(in srgb, #f08c00 25%, transparent);
+    background: var(--attention);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--attention) 25%, transparent);
   }
   .tab {
     display: flex;
@@ -389,7 +389,7 @@
     cursor: default;
   }
   .tab :global(.close:hover) {
-    background: rgba(0, 0, 0, 0.07);
+    background: var(--hover-tint);
     color: var(--text-1);
   }
   .tab:hover :global(.close),

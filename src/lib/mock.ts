@@ -199,6 +199,7 @@ export function createMockBackend(): { api: Api; events: Events } {
     terminalTheme: savedTheme,
     terminalFont: null,
     terminalFontSize: null,
+    dark: false,
   };
   const copySettings = (): Settings => ({
     ...settings,
@@ -629,6 +630,9 @@ export function createMockBackend(): { api: Api; events: Events } {
         throw `invalid terminal theme id: ${JSON.stringify(id)}`;
       settings = { ...settings, terminalTheme: id };
       return copySettings();
+    },
+    setAppearance: async (dark: boolean) => {
+      settings = { ...settings, dark };
     },
     setTrayStatus: async () => {},
     notify: async (title: string, body: string) => {

@@ -19,12 +19,28 @@
 
   --accent: #2563eb;
   --accent-strong: #1d4ed8;
+  --accent-hover: #1d4ed8;
   --accent-soft: rgba(37, 99, 235, 0.1);
   --focus-ring: rgba(37, 99, 235, 0.45);
 
   --green: #22a559;
   --amber: #e0a106;
   --red: #d93a3a;
+  --red-strong: #c22f2f;
+  --green-text: #17733d;
+  --attention: #f08c00;
+
+  --warn-bg: #fdf8ea;
+  --warn-border: #f0e3bd;
+  --warn-text: #6f5200;
+  --err-bg: #fdf2f2;
+  --err-border: #f2d5d5;
+  --err-text: #a32626;
+
+  --hover-tint: rgba(0, 0, 0, 0.06);
+  --shadow: rgba(15, 20, 32, 0.15);
+  --shadow-near: rgba(15, 20, 32, 0.08);
+  --backdrop: rgba(15, 23, 42, 0.18);
 
   --radius: 8px;
 
@@ -36,6 +52,50 @@
   background: var(--surface);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* With a dark terminal preset (set by the store, see `paintTheme`). */
+:root[data-theme="dark"] {
+  --text-1: #e7e8eb;
+  --text-2: #b8bcc6;
+  --text-3: #8b919d;
+
+  --surface: #1f2024;
+  --surface-2: #25262b;
+  --sidebar-bg: #191a1d;
+  --grey-100: #2a2b31;
+  --grey-150: #313339;
+  --grey-200: #3b3d45;
+  --grey-400: #6c717d;
+  --border: #33353c;
+  --border-strong: #474a53;
+  --selected-bg: #363941;
+
+  --accent: #4a82f5;
+  --accent-strong: #8fb2ff;
+  --accent-hover: #3a70e0;
+  --accent-soft: rgba(74, 130, 245, 0.17);
+  --focus-ring: rgba(100, 150, 255, 0.55);
+
+  --green: #3dbb72;
+  --amber: #e5ad2b;
+  --red: #ea5a55;
+  --red-strong: #d24742;
+  --green-text: #79d9a1;
+
+  --warn-bg: #322b17;
+  --warn-border: #4d4222;
+  --warn-text: #ecd28a;
+  --err-bg: #371f20;
+  --err-border: #563031;
+  --err-text: #ffaaa5;
+
+  --hover-tint: rgba(255, 255, 255, 0.1);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --shadow-near: rgba(0, 0, 0, 0.35);
+  --backdrop: rgba(0, 0, 0, 0.45);
+
+  color-scheme: dark;
 }
 
 * {
@@ -100,7 +160,7 @@ button {
   color: #fff;
 }
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-strong);
+  background: var(--accent-hover);
 }
 .btn:focus-visible {
   outline: 2px solid var(--focus-ring);

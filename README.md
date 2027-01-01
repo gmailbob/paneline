@@ -58,7 +58,8 @@ redraws every pane.
 ## Where Paneline keeps things
 
 Everything stays on your Mac, in `~/Library/Application Support/dev.bobchou.paneline/`:
-`connections.json` (saved connections) and `settings.json` (hidden hosts, hosts that worked).
+`connections.json` (saved connections), `settings.json` (hidden hosts, hosts that worked,
+appearance) and `.window-state.json` (the window's size and position).
 Paneline writes nothing on the servers; tmux sessions are the only thing it leaves running.
 
 ## How it works
@@ -94,8 +95,8 @@ npm run check                                                 # (repo root) Svel
   "Terminal bell" or "iTerm2" under `/config` → Notifications; iTerm2 style includes Claude's
   message in the notification.
   To keep a host quiet, use its ⋯ button (or right-click) → Mute notifications (its dots still show).
-- The app itself is light only; the terminal has 16 colour presets (palette button in the sidebar
-  footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
+- The app has one light and one dark look and uses the one that matches the terminal's colours. The
+  terminal has 16 colour presets (palette button in the sidebar footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
   Gruvbox Light/Dark, Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light,
   Dracula, Ubuntu. The same popover sets the terminal font (from popular coding fonts installed
   on the Mac) and size; ⌘+ / ⌘− / ⌘0 change the size.

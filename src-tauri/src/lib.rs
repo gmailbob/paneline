@@ -11,19 +11,47 @@ pub mod types;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{Manager as _, RunEvent, WindowEvent};
+use tauri_plugin_window_state::StateFlags;
+
 /// How long quitting may wait for the servers to confirm that we detached.
 const QUIT_GRACE: Duration = Duration::from_secs(3);
+
+/// Create the window (`"create": false` in tauri.conf.json) with the saved settings already
+/// applied: title bar, background and page are dark from the first frame if they will be dark,
+/// and a closed left panel never shows. The page finds the settings in `__PANELINE_SETTINGS__`.
+fn open_main_window(app: &tauri::App, settings: &settings::Settings) -> tauri::Result<()> {
+    let script = format!(
+        "window.__PANELINE_SETTINGS__ = {};
+         document.documentElement.dataset.theme = \"{}\";",
+        serde_json::to_string(settings)?,
+        if settings.dark { "dark" } else { "light" },
+    );
+    tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+        .theme(Some(commands::theme(settings.dark)))
+        .background_color(commands::background(settings.dark))
+        .initialization_script(script)
+        .build()?;
+    Ok(())
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        // Window size and position across launches (.window-state.json next to settings.json).
+        // Not its visibility: the app is often quit while its window is closed to the Dock.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&dir)?;
             let store = ssh::Store::new(dir.join("connections.json"));
             let settings = settings::SettingsStore::new(dir.join("settings.json"));
+            open_main_window(app, &settings.get().unwrap_or_default())?;
             let sink = Arc::new(state::TauriSink(app.handle().clone()));
             app.manage(state::AppState {
                 store,
@@ -66,6 +94,7 @@ pub fn run() {
             commands::mark_host_working,
             commands::set_terminal_theme,
             commands::set_terminal_font,
+            commands::set_appearance,
             commands::set_tray_status,
             commands::notify,
             commands::set_attention_count,
