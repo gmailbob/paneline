@@ -103,6 +103,7 @@ export const MOCK_VIEWS = [
   "appearance",
   "themeDark",
   "sidebarHidden",
+  "editor",
 ] as const;
 export type MockView = (typeof MOCK_VIEWS)[number];
 
@@ -1150,6 +1151,13 @@ export async function runScenario(): Promise<void> {
       // Live switch of an already rendered session (as from the picker).
       await delay(200);
       await app.setTerminalTheme("one-dark");
+      return;
+    case "editor":
+      app.setDraft(
+        app.shown!,
+        "Please refactor the reconnect logic:\n\n1. keep the last size\n2. redraw every pane\n3. add a test",
+      );
+      app.openEditor();
       return;
     case "notice":
       app.flash(

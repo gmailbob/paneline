@@ -9,6 +9,7 @@
   import Composer from "$lib/components/Composer.svelte";
   import ConnectionError from "$lib/components/ConnectionError.svelte";
   import ErrorView from "$lib/components/ErrorView.svelte";
+  import EditorDialog from "$lib/components/EditorDialog.svelte";
   import SidebarToggle from "$lib/components/SidebarToggle.svelte";
 
   let dialogOpen = $state(false);
@@ -68,7 +69,11 @@
       return;
     }
     if (!shown) return;
-    if (k === "t") {
+    if (k === "e") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (shown.status !== "error") app.openEditor();
+    } else if (k === "t") {
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) app.newWindow();
@@ -184,6 +189,7 @@
 </div>
 
 <NewConnectionDialog bind:open={dialogOpen} />
+<EditorDialog />
 
 <style>
   .app {

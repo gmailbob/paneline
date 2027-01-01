@@ -144,9 +144,14 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
   tab, Test button showing ssh's own error text), active connection with status dot.
 - Main: tab bar of tmux windows (+ new window), pane switcher when a window has several panes
   (only the active pane is rendered in v1), xterm.js terminal (fit addon), reconnect banner.
-- Bottom: composer. Enter sends, Shift+Enter newline, local history (↑/↓ at the edges).
+- Bottom: composer, with a fixed height in every mode so the terminal never resizes because of it:
+  three lines of input, the quick keys as a 5×3 keypad beside it, then Raw and Send. Enter sends,
+  Shift+Enter newline, local history (↑/↓ at the edges). Unsent text is kept per pane. ⌘E opens
+  the same draft in a popup editor, which stays on that pane until closed. In raw mode the quick
+  keys and Send are disabled: the keyboard sends everything itself.
   Single-line short text is sent as keys + CR; long or multi-line text as bracketed paste
   when the pane has bracketed paste on (xterm `modes.bracketedPasteMode`), then CR.
-  Raw-mode toggle (Ctrl+`), auto-on while the pane is on the alternate screen; quick keys:
-  Esc, Ctrl-C, Tab, ↑, ↓, 1, 2, 3, ⏎.
-- Light, clean, native-feeling: system UI font for chrome, SF Mono/Menlo for terminal.
+  Raw-mode toggle (Ctrl+`), auto-on while the pane is on the alternate screen. Outside raw mode
+  the mouse stays with the terminal (selection) even if the program asks for it; only the wheel
+  is passed on.
+- Clean, native-feeling: system UI font for chrome, SF Mono/Menlo for terminal.

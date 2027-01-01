@@ -6,34 +6,9 @@
   let { conn }: { conn: Conn } = $props();
 
   let ta = $state<HTMLTextAreaElement | null>(null);
-  const MAX_LINES = 8;
 
   const connected = $derived(conn.status === "connected");
   const raw = $derived(app.raw);
-
-  function grow() {
-    if (!ta) return;
-    const cs = getComputedStyle(ta);
-    const line = parseFloat(cs.lineHeight) || 20;
-    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-    const border =
-      parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
-    if (ta.value === "") {
-      // Empty: one line, even when the placeholder wraps in a narrow window.
-      ta.style.height = `${line + pad + border}px`;
-      ta.style.overflowY = "hidden";
-      return;
-    }
-    ta.style.height = "auto";
-    const max = line * MAX_LINES + pad;
-    ta.style.height = `${Math.min(ta.scrollHeight, max) + border}px`;
-    ta.style.overflowY = ta.scrollHeight > max ? "auto" : "hidden";
-  }
-
-  $effect(() => {
-    void conn.draft;
-    void tick().then(grow);
-  });
 
   // Focus the composer when it appears (also when raw mode ends and the input line comes back)
   // or another connection is shown. The terminal takes focus instead while its pane is in raw
@@ -63,15 +38,13 @@
     ta.setSelectionRange(pos, pos);
   }
 
-  async function submit() {
-    const text = conn.draft;
-    app.setDraft(conn, "");
-    const ok = await app.send(text);
-    if (!ok && conn.draft === "") app.setDraft(conn, text);
+  function submit() {
+    void app.sendDraft(conn);
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (!ta || e.isComposing) return;
+    // 229: WebKit ends an IME composition before the Enter that confirmed it arrives.
+    if (!ta || e.isComposing || e.keyCode === 229) return;
     if (
       e.key === "Enter" &&
       !e.shiftKey &&
@@ -80,7 +53,7 @@
       !e.ctrlKey
     ) {
       e.preventDefault();
-      void submit();
+      submit();
       return;
     }
     if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -88,7 +61,7 @@
     if (s !== end) return;
     const step =
       e.key === "ArrowUp" && !value.slice(0, s).includes("\n")
-        ? app.historyBack(conn, value)
+        ? app.historyBack(conn)
         : e.key === "ArrowDown" &&
           !value.slice(s).includes("\n") &&
           app.historyForward(conn);
@@ -100,9 +73,65 @@
 </script>
 
 <div class="composer">
-  <div class="strip">
-    <QuickKeys disabled={!connected} />
-    <div class="spacer"></div>
+  <!-- Everything here has one fixed height: the terminal above never resizes while typing or
+       when raw mode goes on and off. -->
+  {#if raw}
+    <!-- The input line is hidden in raw mode (keys go to the terminal); its draft is kept. -->
+    <div class="box raw-box" role="status">
+      <span class="raw-text">
+        <span class="led" aria-hidden="true"></span>
+        Raw mode — keys go straight to the terminal
+      </span>
+      <button
+        type="button"
+        class="btn back"
+        disabled={!connected}
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => app.toggleRaw()}
+      >
+        Use input line <kbd>⌃`</kbd>
+      </button>
+    </div>
+  {:else}
+    <div class="box">
+      <textarea
+        bind:this={ta}
+        bind:value={() => app.draft(conn), (v) => app.setDraft(conn, v)}
+        rows="3"
+        class="mono"
+        aria-label="Input line"
+        placeholder="Type a command — Enter to send, ⇧Enter for a new line, ↑ for history"
+        spellcheck="false"
+        autocomplete="off"
+        autocapitalize="off"
+        {onkeydown}></textarea>
+      <button
+        type="button"
+        class="expand"
+        title="Open in a larger editor (⌘E)"
+        aria-label="Open in a larger editor"
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => app.openEditor()}
+      >
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M7 1.5h3.5V5M10.5 1.5L7 5M5 10.5H1.5V7M1.5 10.5L5 7" />
+        </svg>
+      </button>
+    </div>
+  {/if}
+  <!-- In raw mode the keyboard itself sends these. -->
+  <QuickKeys disabled={!connected || raw} />
+  <div class="actions">
     <button
       type="button"
       class="mode"
@@ -115,74 +144,94 @@
     >
       <span class="led" aria-hidden="true"></span>Raw <kbd>⌃`</kbd>
     </button>
+    <button
+      type="button"
+      class="btn primary send"
+      title="Send (Enter)"
+      disabled={!connected || raw}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={submit}
+    >
+      Send
+    </button>
   </div>
-  {#if raw}
-    <!-- The input line is hidden in raw mode (keys go to the terminal); its draft is kept. -->
-    <div class="raw-bar" role="status">
-      <span class="led" aria-hidden="true"></span>
-      <span class="raw-text">Raw mode — keys go straight to the terminal</span>
-      <span class="raw-hint"><kbd>⌃`</kbd> to switch back</span>
-      <div class="spacer"></div>
-      <button
-        type="button"
-        class="btn back"
-        disabled={!connected}
-        onmousedown={(e) => e.preventDefault()}
-        onclick={() => app.toggleRaw()}
-      >
-        Use input line
-      </button>
-    </div>
-  {:else}
-    <div class="input-row">
-      <textarea
-        bind:this={ta}
-        bind:value={() => conn.draft, (v) => app.editDraft(conn, v)}
-        rows="1"
-        class="mono"
-        placeholder="Type a command — Enter to send, ⇧Enter for a new line, ↑ for history"
-        spellcheck="false"
-        autocomplete="off"
-        autocapitalize="off"
-        {onkeydown}></textarea>
-      <button
-        type="button"
-        class="btn primary send"
-        title="Send (Enter)"
-        disabled={!connected}
-        onmousedown={(e) => e.preventDefault()}
-        onclick={submit}
-      >
-        Send
-      </button>
-    </div>
-  {/if}
 </div>
 
 <style>
   .composer {
     flex: none;
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    /* Three 20px lines, 8px padding and the border: also three 24px rows of keys, 3px apart. */
+    --height: 78px;
     padding: 8px 12px 12px;
     border-top: 1px solid var(--border);
     background: var(--surface-2);
   }
-  .strip {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .spacer {
+  .box {
+    position: relative;
     flex: 1;
+    min-width: 0;
+    height: var(--height);
+  }
+  textarea {
+    display: block;
+    width: 100%;
+    height: 100%;
+    resize: none;
+    padding: 8px 32px 8px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text-1);
+    font-size: 13px;
+    line-height: 20px;
+    outline: none;
+  }
+  textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .expand {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: var(--surface);
+    color: var(--text-3);
+    cursor: default;
+  }
+  .expand:hover {
+    background: var(--grey-150);
+    color: var(--text-1);
+  }
+  .expand:focus-visible,
+  .mode:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 0;
+  }
+  .actions {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 76px;
+    height: var(--height);
   }
   .mode {
+    flex: none;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
     height: 24px;
-    padding: 0 8px;
+    padding: 0;
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--surface);
@@ -203,13 +252,20 @@
   .mode:disabled {
     opacity: 0.45;
   }
+  .send {
+    flex: 1;
+    height: auto;
+    padding: 0;
+  }
   .led {
+    flex: none;
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: var(--grey-400);
   }
-  .mode.on .led {
+  .mode.on .led,
+  .raw-box .led {
     background: var(--accent);
   }
   kbd {
@@ -217,77 +273,37 @@
     font-size: 10px;
     color: var(--text-3);
   }
-  .input-row {
+  .raw-box {
     display: flex;
-    align-items: flex-end;
-    gap: 8px;
-  }
-  textarea::placeholder {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  textarea {
-    flex: 1;
-    resize: none;
-    min-height: 38px;
-    padding: 8px 10px;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    background: var(--surface);
-    color: var(--text-1);
-    font-size: 13px;
-    line-height: 20px;
-    outline: none;
-    overflow-y: hidden;
-  }
-  textarea:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
-  .raw-bar {
-    display: flex;
+    flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 8px;
-    height: 30px;
-    padding: 0 4px 0 10px;
+    padding: 0 12px;
     border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
     border-radius: var(--radius);
     background: var(--accent-soft);
     color: var(--accent-strong);
     font-size: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-  .raw-bar .led {
-    flex: none;
-    background: var(--accent);
+    font-weight: 500;
   }
   .raw-text {
-    font-weight: 500;
-    min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .raw-hint {
-    color: color-mix(in srgb, var(--accent-strong) 60%, var(--text-3));
-  }
-  .raw-hint kbd {
-    color: inherit;
-    font-size: 11px;
-  }
-  @media (max-width: 820px) {
-    .raw-hint {
-      display: none;
-    }
+  .raw-text .led {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: 1px;
   }
   .back {
-    flex: none;
-    height: 22px;
-    padding: 0 9px;
+    height: 24px;
+    padding: 0 10px;
     font-size: 12px;
   }
-  .send {
-    height: 38px;
+  .back kbd {
+    margin-left: 6px;
   }
 </style>

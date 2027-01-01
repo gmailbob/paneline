@@ -32,22 +32,27 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
    so just selecting a host never runs ssh against it.
 4. Type in the input line at the bottom:
    - **Enter** sends, **Shift+Enter** adds a new line, **↑/↓** walk your local history.
+   - Each window keeps its own unsent text.
+   - The input is always three lines high, so the terminal above it never moves while you type.
+     For something longer, **⤢** (`Cmd+E`) opens the same text in a popup editor: there Enter adds
+     a line, `Cmd+Enter` sends, and Esc closes it and keeps the text.
    - Short single-line text is typed as keys followed by Enter. Long or multi-line text is
      delivered as a paste (tmux adds bracketed-paste markers only if the program wants them),
      so a multi-line prompt to Claude Code arrives as one message.
 5. **Raw mode** (`Ctrl+\``) sends every key straight to the remote: for Ctrl-C, Tab completion,
-   arrow keys and full-screen programs. While it's on, the input line is replaced by a slim
-   bar so it's clear where typing goes. It switches on by itself while a pane is on the
+   arrow keys and full-screen programs. While it's on, a notice takes the input line's place
+   so it's clear where typing goes. It switches on by itself while a pane is on the
    alternate screen (vim, less, htop) and off again when it leaves.
-6. The quick keys (Esc, ^C, Tab, ↑ ↓ ← →, ⌫ delete, ⌦ forward delete, 1, 2, 3, ⏎) answer
-   menus such as Claude Code's permission prompts and edit the remote line without leaving
-   the input line.
+6. The quick keys beside the input (Esc, ^C, Tab, ↑ ↓ ← →, ⌫ delete, ⌦ forward delete, 1, 2, 3, ⏎)
+   answer menus such as Claude Code's permission prompts and edit the remote line without
+   leaving the input line. They are greyed out in raw mode, where your keyboard sends them itself.
 7. Some programs (Codex, for example) take over the mouse. While the input line is in use,
    dragging still selects text and the wheel scrolls the program; in raw mode the program gets
    the whole mouse.
 
 Shortcuts: `Cmd+T` new window, `Cmd+1…9` select window, `Cmd+K` focus the input line (also
-leaves raw mode).
+leaves raw mode), `Cmd+E` popup editor, `Cmd+B` close or reopen the left panel (its button shows a
+dot when another connection has news).
 
 If the same session is also open somewhere else, its size follows Paneline when you resize the
 window or come back to it.

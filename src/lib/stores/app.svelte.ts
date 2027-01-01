@@ -26,6 +26,16 @@ import {
   type TerminalFont,
 } from "$lib/fonts";
 
+/** Unsent input for one pane. */
+export interface Draft {
+  text: string;
+  /** Position while browsing history (null = editing the draft). */
+  histIdx: number | null;
+  /** The draft as it was when history browsing started. */
+  histDraft: string;
+}
+const NO_DRAFT: Readonly<Draft> = { text: "", histIdx: null, histDraft: "" };
+
 export interface Conn {
   /** Local id, stable for the lifetime of the entry (survives user-triggered reconnects). */
   uid: number;
@@ -40,12 +50,12 @@ export interface Conn {
   message: string | null;
   sessionName: string;
   windows: WindowInfo[];
+  /** Lines sent from the input line, to any of its panes. */
   history: string[];
-  /** Position while browsing history (null = editing the draft). */
-  histIdx: number | null;
-  /** Draft saved when history browsing started. */
-  histDraft: string;
-  draft: string;
+  /** Unsent input by pane id, so text typed for one window can't be sent to another. */
+  drafts: Record<string, Draft>;
+  /** The pane last shown, whose draft stays up while there is no layout (reconnecting). */
+  lastPane: string;
 }
 
 export type View =
@@ -143,6 +153,9 @@ class AppStore {
   /** paneKey -> manual raw-mode choice; cleared on the next screen switch. */
   rawOverride = $state<Record<string, boolean>>({});
 
+  /** The pane whose draft is open in the popup editor. It stays on that pane until closed. */
+  editor = $state<{ uid: number; paneId: string } | null>(null);
+
   /** Registered by the Composer / TerminalView components. */
   focusComposer: () => void = () => {};
   focusTerminal: () => void = () => {};
@@ -161,6 +174,8 @@ class AppStore {
   /** Settings as last confirmed by the backend, and the fields with a write in flight. */
   private saved: Settings = initialSettings() ?? noSettings();
   private saving = new Set<keyof Settings>();
+  /** Connections whose next layout is the first after (re)connecting. */
+  private reattached = new Set<number>();
   private scanners = new Map<string, AlertScanner>();
   private lastNotified = new Map<string, number>();
 
@@ -588,9 +603,8 @@ class AppStore {
       sessionName: session,
       windows: [],
       history: [],
-      histIdx: null,
-      histDraft: "",
-      draft: "",
+      drafts: {},
+      lastPane: "",
     };
     this.conns.push(c);
     this.view = { kind: "conn", uid: c.uid };
@@ -631,6 +645,7 @@ class AppStore {
     const entry = () => this.conns.find((x) => x.uid === uid);
     const c = entry();
     if (!c) return;
+    this.reattached.add(uid);
     this.inFlight++;
     try {
       const id = await api.connect(c.target, c.session);
@@ -700,6 +715,7 @@ class AppStore {
     }
     const was = c.status;
     c.status = e.status;
+    if (e.status !== "connected") this.reattached.add(c.uid);
     c.message = e.message;
     if (e.status === "connected" && was !== "connected") {
       this.markWorking(c.hostId);
@@ -716,6 +732,7 @@ class AppStore {
       return;
     }
     c.sessionName = e.sessionName;
+    const typedFor = this.draftKey(c);
     c.windows = [...e.windows].sort((a, b) => a.index - b.index);
     const live = new Set<string>();
     for (const w of e.windows)
@@ -724,6 +741,26 @@ class AppStore {
         terminals.noteSize(e.connId, p.id, p.width, p.height);
       }
     terminals.prune(e.connId, live);
+    c.lastPane = activePane(c)?.id ?? c.lastPane;
+    this.settleDrafts(c, typedFor, live);
+  }
+
+  /**
+   * Drop the drafts of panes that are gone. After (re)connecting the panes may all be new ones
+   * (the session was created, or the server restarted): what was typed for the pane in view then
+   * moves to the one that took its place.
+   */
+  private settleDrafts(c: Conn, typedFor: string, live: Set<string>): void {
+    if (this.reattached.delete(c.uid) && !live.has(typedFor)) {
+      const d = c.drafts[typedFor];
+      if (d?.text && !c.drafts[c.lastPane]?.text) c.drafts[c.lastPane] = d;
+    }
+    for (const id of Object.keys(c.drafts))
+      if (
+        !live.has(id) &&
+        !(this.editor?.uid === c.uid && this.editor.paneId === id)
+      )
+        delete c.drafts[id];
   }
 
   /**
@@ -785,11 +822,13 @@ class AppStore {
     if (c?.status === "connected") void this.tmux(c, { type: "newWindow" });
   }
 
-  /** Send a composer line to the shown connection's active pane. */
-  async send(raw: string): Promise<boolean> {
-    const c = this.shown;
-    const p = c && activePane(c);
-    if (!c?.id || !p || c.status !== "connected") return false;
+  /** Send a composer line to the shown connection's active pane, or to pane `to` of `c`. */
+  async send(
+    raw: string,
+    c: Conn | undefined = this.shown,
+    to: string | undefined = c && activePane(c)?.id,
+  ): Promise<boolean> {
+    if (!c?.id || !to || c.status !== "connected") return false;
     // Trailing newlines/spaces would land in the program's input (e.g. an extra line in
     // Claude Code's prompt) before the Enter; Send means "this, then Enter".
     const text = raw.replace(/\s+$/, "");
@@ -799,7 +838,7 @@ class AppStore {
     const bracketed = !short;
     try {
       const connId = c.id,
-        paneId = p.id;
+        paneId = to;
       await this.queueJob(connId, () =>
         api.sendInput(connId, paneId, text, bracketed, true),
       );
@@ -812,48 +851,75 @@ class AppStore {
       if (c.history.length > HISTORY_MAX)
         c.history.splice(0, c.history.length - HISTORY_MAX);
     }
-    c.histIdx = null;
-    terminals.get(c.id, p.id)?.term.scrollToBottom();
+    terminals.get(c.id, to)?.term.scrollToBottom();
     return true;
   }
 
   // ---- composer draft and local history ----
   // Components get the Conn as a prop and must not mutate it; these do it on their behalf.
 
-  setDraft(c: Conn, text: string): void {
-    c.draft = text;
+  /** The pane the input line writes to; the last one shown while there is no layout. */
+  draftKey(c: Conn): string {
+    return activePane(c)?.id ?? c.lastPane;
   }
 
-  /** The user edited the input line: stop browsing history. */
-  editDraft(c: Conn, text: string): void {
-    c.draft = text;
-    c.histIdx = null;
+  draft(c: Conn, paneId = this.draftKey(c)): string {
+    return c.drafts[paneId]?.text ?? "";
+  }
+
+  /** Set a pane's unsent text (and stop browsing history). */
+  setDraft(c: Conn, text: string, paneId = this.draftKey(c)): void {
+    if (text) c.drafts[paneId] = { ...NO_DRAFT, text };
+    else delete c.drafts[paneId];
+  }
+
+  /**
+   * Send a pane's draft. It is cleared right away, and comes back if it couldn't be sent and
+   * nothing else has been typed meanwhile.
+   */
+  async sendDraft(c: Conn, paneId = this.draftKey(c)): Promise<boolean> {
+    const text = this.draft(c, paneId);
+    this.setDraft(c, "", paneId);
+    const ok = await this.send(text, c, paneId);
+    if (!ok && !this.draft(c, paneId)) this.setDraft(c, text, paneId);
+    return ok;
   }
 
   /** ↑ at the first line: show the previous history entry. False if there is none. */
-  historyBack(c: Conn, current: string): boolean {
-    const h = c.history;
-    if (h.length === 0) return false;
-    if (c.histIdx === null) {
-      c.histDraft = current;
-      c.histIdx = h.length - 1;
-    } else if (c.histIdx > 0) c.histIdx--;
-    else return false;
-    c.draft = h[c.histIdx];
+  historyBack(c: Conn): boolean {
+    const d = c.drafts[this.draftKey(c)] ?? NO_DRAFT;
+    const i = d.histIdx === null ? c.history.length - 1 : d.histIdx - 1;
+    if (i < 0) return false;
+    c.drafts[this.draftKey(c)] = {
+      text: c.history[i],
+      histIdx: i,
+      histDraft: d.histIdx === null ? d.text : d.histDraft,
+    };
     return true;
   }
 
   /** ↓ at the last line while browsing history: the next entry, or back to the draft. */
   historyForward(c: Conn): boolean {
-    if (c.histIdx === null) return false;
-    if (c.histIdx < c.history.length - 1) {
-      c.histIdx++;
-      c.draft = c.history[c.histIdx];
-    } else {
-      c.histIdx = null;
-      c.draft = c.histDraft;
-    }
+    const d = c.drafts[this.draftKey(c)];
+    if (!d || d.histIdx === null) return false;
+    const i = d.histIdx + 1;
+    if (i < c.history.length)
+      c.drafts[this.draftKey(c)] = { ...d, text: c.history[i], histIdx: i };
+    else this.setDraft(c, d.histDraft);
     return true;
+  }
+
+  /** Open the shown pane's draft in the popup editor. */
+  openEditor(): void {
+    const c = this.shown;
+    if (c) this.editor = { uid: c.uid, paneId: this.draftKey(c) };
+  }
+
+  /** Close the popup editor; the text stays in the input line. */
+  closeEditor(): void {
+    this.editor = null;
+    if (this.raw) this.focusTerminal();
+    else this.focusComposer();
   }
 
   /** Send raw bytes (quick keys) to the shown connection's active pane. */
