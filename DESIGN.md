@@ -92,7 +92,8 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
 - Spawn: `ssh::build_command(target, &[], "tmux -C new-session -A -s <session>")` with
   stdin/stdout/stderr piped. Verify empirically whether `-C` works without a TTY; if a TTY
   is needed use `-tt` + `-CC` and handle the DCS wrapper (`ESC P1000p` … `ESC \`) and CRLF.
-  Validate `session` (letters, digits, `-`, `_`, `.`).
+  `session` can be any name tmux allows (no control characters, no `:`); unusual ones go through
+  `printf %b` as octal. For a new session the UI accepts letters, digits, `-`, `_` and `.` only.
 - Protocol: replies are `%begin <ts> <num> <flags>` … `%end|%error <ts> <num> <flags>`, one per
   command, in order. Notifications: `%output %<pane> <data>` (octal escapes `\ooo` for bytes
   < 0x20 and `\\`), `%extended-output`, `%window-add`, `%window-close`, `%unlinked-window-*`,
@@ -130,7 +131,7 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
 - `list_sessions` / `kill_session` run a one-off `ssh -T` call (not the control-mode
   connection) with the same remote preamble as attach (`~/.local/bin` first on PATH, tmux
   version check, UTF-8). "No server running" means an empty list. Kill uses the exact-match
-  target `-t "=name"` (quoted for zsh login shells).
+  target `-t "=name:"` (the colon keeps tmux 3.7 from reading `web.1` as a pane of `web`).
 - The default session name is `paneline` (`tmux::DEFAULT_SESSION`).
 
 ### settings
@@ -166,9 +167,10 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
   unsent text for it. Outside raw mode
   the mouse stays with the terminal (selection) even if the program asks for it; only the wheel
   is passed on.
-- Clipboard: text copied on the server (`pl://buffer` + `read_buffer`, or OSC 52 in the output) is
-  written with `write_clipboard` while its window is in front, never from replayed output. There is
-  deliberately no way for a server to read it.
-- Links (`lib/links.ts`): http(s) only, ⌘-click. tmux doesn't say which lines it wrapped, so a line
-  that is full to the last column counts as continued.
+- Clipboard: text copied on the server is written with `write_clipboard`. OSC 52 counts only from
+  the pane in view, and never from replayed output. tmux doesn't say where a buffer
+  (`pl://buffer`) came from, so that counts only within 10 s of the user doing something in the
+  pane in view. There is deliberately no way for a server to read the clipboard.
+- Links (`lib/links.ts`): http(s) only, ⌘-click. tmux doesn't say which lines it wrapped, so a link
+  that runs to the last column may go on in the next line if that looks like part of a link.
 - Clean, native-feeling: system UI font for chrome, SF Mono/Menlo for terminal.

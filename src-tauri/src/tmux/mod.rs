@@ -81,7 +81,7 @@ impl Manager {
     ) -> AppResult<String> {
         if !protocol::is_valid_session(&session) {
             return Err(AppError::Invalid(format!(
-                "bad session name {session:?} (letters, digits, '-', '_', '.')"
+                "bad session name {session:?} (it can't be empty or contain ':')"
             )));
         }
         crate::ssh::target_args(&target)?; // validate before returning an id

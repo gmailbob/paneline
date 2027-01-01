@@ -51,8 +51,8 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
    dragging still selects text and the wheel scrolls the program; in raw mode the program gets
    the whole mouse (hold `Option` while dragging to select anyway).
 8. Text that a program copies on the server goes to the Mac clipboard: what it puts into tmux's
-   buffer (needs tmux 3.4 or newer) or sends as OSC 52, while its window is in front. Servers
-   can't read the clipboard.
+   buffer right after you did something in its window (needs tmux 3.4 or newer), or sends as
+   OSC 52 while its window is in view. Servers can't read the clipboard.
 9. `Cmd`-click opens a web link in the browser, also one that is wrapped over several lines.
 10. Paneline opens what was open when you quit: connections, the one in view, and unsent text. A
     session that has ended meanwhile is not created again; Paneline says so and offers it. Close a

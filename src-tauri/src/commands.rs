@@ -328,6 +328,7 @@ pub async fn write_clipboard(text: String) -> AppResult<()> {
     let mut child = tokio::process::Command::new("/usr/bin/pbcopy")
         .env("LC_CTYPE", "UTF-8") // else it takes the text for Mac Roman
         .stdin(std::process::Stdio::piped())
+        .kill_on_drop(true)
         .spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(text.as_bytes()).await?;

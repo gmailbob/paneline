@@ -46,7 +46,7 @@
         type="button"
         class="btn primary"
         bind:this={retryBtn}
-        onclick={() => app.reconnect(conn.uid)}
+        onclick={() => app.reconnect(conn.uid, gone)}
       >
         {gone ? "Start a new session" : "Retry"}
       </button>

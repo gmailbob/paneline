@@ -62,6 +62,8 @@ export interface Conn {
    * meanwhile belongs to the new window, not to the one still on screen.
    */
   opening: string[] | null;
+  /** Reopened at launch and not attached since: don't create the session if it has ended. */
+  attachOnly: boolean;
 }
 
 export type View =
@@ -100,6 +102,8 @@ export const SESSION_RE = /^[A-Za-z0-9_.-]+$/;
 export const DEFAULT_SESSION = "paneline";
 const HISTORY_MAX = 200;
 const RESIZE_DEBOUNCE_MS = 100;
+/** A copy on the server this soon after the user did something in the pane is theirs. */
+const COPY_WINDOW_MS = 10_000;
 /** Draft key for a window that is still being opened. */
 const NEW_WINDOW = "new";
 /** A new window that hasn't shown up after this long isn't coming. */
@@ -180,9 +184,12 @@ class AppStore {
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private toSave: OpenState | null = null;
   /** What was open last time has been opened again; from then on changes are saved. */
   private reopened = $state(false);
   private lastCopy = { text: "", at: 0 };
+  /** Where and when the user last did something in a terminal. */
+  private lastInput = { pane: "", at: 0 };
   private pendingState = new Map<string, StateEvent>();
   private pendingLayout = new Map<string, LayoutEvent>();
   private inFlight = 0;
@@ -370,9 +377,33 @@ class AppStore {
     }
   }
 
-  /** What to open again next time. Sessions that ended are not; failed connections are. */
+  /**
+   * tmux says that something was copied, but not where: it may have been a script in another
+   * session. So it counts only if this connection's pane is in view and was just used.
+   */
+  private copyIsOurs(connId: string): boolean {
+    const c = this.shown;
+    const p = c && activePane(c);
+    return (
+      this.appActive &&
+      c?.id === connId &&
+      !!p &&
+      this.lastInput.pane === paneKey(connId, p.id) &&
+      Date.now() - this.lastInput.at < COPY_WINDOW_MS
+    );
+  }
+
+  private noteInput(connId: string, paneId: string): void {
+    this.lastInput = { pane: paneKey(connId, paneId), at: Date.now() };
+  }
+
+  /** What to open again next time: everything but sessions that ended with nothing unsent. */
   private openState(): OpenState {
-    const conns = this.conns.filter((c) => c.status !== "disconnected");
+    const conns = this.conns.filter(
+      (c) =>
+        c.status !== "disconnected" ||
+        Object.values(c.drafts).some((d) => d.text),
+    );
     const shown = conns.findIndex((c) => c.uid === this.shown?.uid);
     return {
       conns: conns.map((c) => ({
@@ -381,12 +412,21 @@ class AppStore {
         target: c.target,
         session: c.session,
         drafts: Object.fromEntries(
-          Object.entries(c.drafts).map(([id, d]) => [id, d.text]),
+          Object.entries(c.drafts)
+            .filter(([id]) => id !== NEW_WINDOW)
+            .map(([id, d]) => [id, d.text]),
         ),
         lastPane: c.lastPane,
       })),
       shown: shown < 0 ? null : shown,
     };
+  }
+
+  private saveOpen(): void {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    if (this.toSave) api.saveOpen(this.toSave).catch(() => {});
+    this.toSave = null;
   }
 
   /** Open what was open last time, attaching only to sessions that are still there. */
@@ -398,11 +438,12 @@ class AppStore {
         for (const [id, text] of Object.entries(o.drafts))
           c.drafts[id] = { ...NO_DRAFT, text };
         c.lastPane = o.lastPane;
+        c.attachOnly = true;
         return c.uid;
       });
       const uid = shown === null ? undefined : uids[shown];
       if (uid !== undefined) this.view = { kind: "conn", uid };
-      for (const u of uids) void this.startConnect(u, false);
+      for (const u of uids) void this.startConnect(u);
     } catch {
       // Only a convenience: start with nothing open.
     } finally {
@@ -457,11 +498,9 @@ class AppStore {
       $effect(() => {
         const open = $state.snapshot(this.openState()) as OpenState;
         if (!this.reopened) return;
-        clearTimeout(this.saveTimer);
-        this.saveTimer = setTimeout(
-          () => api.saveOpen(open).catch(() => {}),
-          400,
-        );
+        // Also in the middle of steady typing, so that quitting loses next to nothing.
+        this.toSave = open;
+        this.saveTimer ??= setTimeout(() => this.saveOpen(), 300);
       });
       $effect(() => terminals.setFont(this.termFont.css, this.termFontSize));
       $effect(() =>
@@ -492,6 +531,7 @@ class AppStore {
       },
       onPaste: (connId, paneId, text) => {
         if (this.byId(connId)?.status !== "connected") return;
+        this.noteInput(connId, paneId);
         this.queueJob(connId, () =>
           api.sendInput(connId, paneId, text, true, false),
         ).catch((e) => this.flash(errText(e)));
@@ -533,10 +573,12 @@ class AppStore {
       events.onState((e) => this.onState(e)),
       events.onLayout((e) => this.onLayout(e)),
       events.onBuffer((e) => {
-        if (!this.appActive || this.shown?.id !== e.connId) return;
+        if (!this.copyIsOurs(e.connId)) return;
         api
           .readBuffer(e.connId, e.name)
-          .then((text) => this.copied(text))
+          .then((text) => {
+            if (this.copyIsOurs(e.connId)) void this.copied(text);
+          })
           .catch(() => {}); // replaced or deleted again already
       }),
     ]);
@@ -762,6 +804,7 @@ class AppStore {
       drafts: {},
       lastPane: "",
       opening: null,
+      attachOnly: false,
     });
     return this.conns[this.conns.length - 1];
   }
@@ -791,9 +834,11 @@ class AppStore {
   }
 
   /** Reconnect an entry that ended (error / disconnected) as a fresh backend connection. */
-  async reconnect(uid: number): Promise<void> {
+  async reconnect(uid: number, startNew = false): Promise<void> {
     const c = this.conns.find((x) => x.uid === uid);
     if (!c) return;
+    if (startNew) c.attachOnly = false;
+    this.picked.delete(uid); // a window of the connection that ended
     if (c.id) {
       terminals.disposeConn(c.id);
       this.forgetPanes(c.id);
@@ -805,15 +850,14 @@ class AppStore {
     await this.startConnect(uid);
   }
 
-  /** `create`: start the session if it isn't there (not when reopening what was there). */
-  private async startConnect(uid: number, create = true): Promise<void> {
+  private async startConnect(uid: number): Promise<void> {
     const entry = () => this.conns.find((x) => x.uid === uid);
     const c = entry();
     if (!c) return;
     this.reattached.add(uid);
     this.inFlight++;
     try {
-      const id = await api.connect(c.target, c.session, create);
+      const id = await api.connect(c.target, c.session, !c.attachOnly);
       const now = entry();
       if (!now) {
         // Closed while connecting.
@@ -894,6 +938,7 @@ class AppStore {
     }
     c.message = e.message;
     if (e.status === "connected" && was !== "connected") {
+      c.attachOnly = false;
       this.markWorking(c.hostId);
       // Re-send the last known size (once after connect / re-attach).
       const s = this.lastSize.get(e.connId);
@@ -1054,11 +1099,14 @@ class AppStore {
     if (paneId) {
       for (const line of lines) void this.sendOrKeep(line, c, paneId);
       if (typed) c.drafts[paneId] = typed;
-      return;
+    } else {
+      const text = [this.draft(c), ...lines, typed?.text].filter(Boolean);
+      if (text.length > (this.draft(c) ? 1 : 0))
+        this.setDraft(c, text.join("\n"));
     }
-    const text = [this.draft(c), ...lines, typed?.text].filter(Boolean);
-    if (text.length > (this.draft(c) ? 1 : 0))
-      this.setDraft(c, text.join("\n"));
+    // The popup editor, if it was opened meanwhile, goes with the text.
+    if (this.editor?.uid === c.uid && this.editor.paneId === NEW_WINDOW)
+      this.editor.paneId = paneId ?? this.draftKey(c);
   }
 
   /** Send a composer line to the shown connection's active pane, or to pane `to` of `c`. */
@@ -1090,6 +1138,7 @@ class AppStore {
     // word): the backend uses tmux `paste-buffer -p`, which adds bracketed-paste markers only
     // if the pane's program asked for them.
     const bracketed = text.length > 200 || /[\x00-\x1f\x7f]/.test(text);
+    this.noteInput(connId, paneId);
     // Before the answer, so that ↑ right after Enter finds this line and not the one before.
     if (text.trim() && c.history[c.history.length - 1] !== text) {
       c.history.push(text);
@@ -1126,6 +1175,11 @@ class AppStore {
     if (!c.id || c.status !== "connected") return;
     const text = this.draft(c, paneId);
     this.setDraft(c, "", paneId);
+    // At once: quitting right after Enter must not bring the text back.
+    if (this.reopened) {
+      this.toSave = $state.snapshot(this.openState()) as OpenState;
+      this.saveOpen();
+    }
     if (paneId === NEW_WINDOW) c.opening?.push(text);
     else await this.sendOrKeep(text, c, paneId);
   }
@@ -1235,6 +1289,7 @@ class AppStore {
   private sendBusy = new Set<string>();
 
   private queueRaw(connId: string, paneId: string, data: string): void {
+    this.noteInput(connId, paneId);
     const q = this.sendQueues.get(connId) ?? [];
     const last = q[q.length - 1];
     if (last?.kind === "raw" && last.paneId === paneId) last.data += data;

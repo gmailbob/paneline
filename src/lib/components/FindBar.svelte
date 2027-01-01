@@ -1,8 +1,8 @@
 <script lang="ts">
   // Find in the terminal (⌘F): highlights every match in the pane in view and steps through them.
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { activePane, app, type Conn } from "$lib/stores/app.svelte";
-  import { terminals } from "$lib/terminals";
+  import { FIND_LIMIT, terminals } from "$lib/terminals";
 
   let { conn }: { conn: Conn } = $props();
 
@@ -21,12 +21,20 @@
     });
   }
 
-  // Another pane in view: search there, and leave no highlights behind.
+  // Another pane in view (or other colours): search there, and leave no highlights behind. After
+  // a tick, as a pane that is shown for the first time gets its terminal only now.
   $effect(() => {
+    void app.termPreset.id;
     if (!connId || !paneId) return;
     const c = connId;
     const p = paneId;
-    untrack(() => find("previous", true));
+    untrack(() => {
+      index = -1;
+      count = 0;
+      void tick().then(() => {
+        if (app.finding && c === connId && p === paneId) find("previous", true);
+      });
+    });
     return () => terminals.endFind(c, p);
   });
 
@@ -77,7 +85,9 @@
   />
   <span class="count" class:none={app.findText !== "" && count === 0}>
     {#if app.findText === ""}{""}{:else if count === 0}No matches{:else}
-      {index >= 0 ? index + 1 : "–"} of {count}{/if}
+      {index >= 0 ? index + 1 : "–"} of {count}{count >= FIND_LIMIT
+        ? "+"
+        : ""}{/if}
   </span>
   <button
     type="button"

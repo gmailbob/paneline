@@ -91,6 +91,8 @@ const OWN_MARK = 99999;
 const WHEEL_STEP = 40;
 /** Reports sent for one wheel event at most. */
 const WHEEL_MAX = 5;
+/** Matches counted and highlighted at most. */
+export const FIND_LIMIT = 5000;
 /** Find results: all matches, and the current one (readable on light and dark presets). */
 const FIND_COLORS = {
   light: { match: "#ffe08a", active: "#ff9d2e" },
@@ -190,9 +192,14 @@ class TerminalRegistry {
     const entry = this.get(connId, paneId);
     if (!entry) return;
     entry.onFound = null;
-    entry.term.options.theme = this.theme;
-    entry.search.clearDecorations();
+    this.restFind(entry);
     entry.term.clearSelection();
+  }
+
+  private restFind(entry: TermEntry): void {
+    entry.search.clearDecorations(); // also ends the addon's own updates
+    if (entry.term.options.theme !== this.theme)
+      entry.term.options.theme = this.theme;
   }
 
   private followLink(ev: MouseEvent, url: string): void {
@@ -431,7 +438,7 @@ class TerminalRegistry {
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
-    const search = new SearchAddon({ highlightLimit: 2000 });
+    const search = new SearchAddon({ highlightLimit: FIND_LIMIT });
     term.loadAddon(search);
     term.registerLinkProvider(
       linkProvider(
@@ -569,6 +576,11 @@ class TerminalRegistry {
       },
       { capture: true },
     );
+    // The search runs again with every output and would take the selection away: it rests from
+    // here until the next step.
+    el.addEventListener("mousedown", () => this.restFind(entry), {
+      capture: true,
+    });
     // A click that selects nothing leaves the input line ready to type in (moving the focus only
     // once a key is pressed is too late for an input method's first letter).
     el.addEventListener("mouseup", (ev) => {
