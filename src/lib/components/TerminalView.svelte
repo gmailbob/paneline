@@ -55,7 +55,10 @@
 
   // Attach (lazily create) the active pane's terminal.
   $effect(() => {
-    if (!container || !connId || !paneId) return;
+    if (!container || !connId || !paneId) {
+      container?.replaceChildren(); // not the previous connection's terminal
+      return;
+    }
     const el = container;
     const id = connId;
     const pid = paneId;
@@ -68,6 +71,7 @@
       // The renderer measures cells asynchronously after open(); fit again once it has.
       requestAnimationFrame(() => fit());
       void document.fonts?.ready.then(() => fit());
+      if (!app.mayTakeFocus()) return;
       if (app.isRaw(id, pid)) entry.term.focus();
       else app.focusComposer();
     });

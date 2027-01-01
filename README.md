@@ -42,7 +42,8 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
 5. **Raw mode** (`Ctrl+\``) sends every key straight to the remote: for Ctrl-C, Tab completion,
    arrow keys and full-screen programs. While it's on, a notice takes the input line's place
    so it's clear where typing goes. It switches on by itself while a pane is on the
-   alternate screen (vim, less, htop) and off again when it leaves.
+   alternate screen (vim, less, htop) and off again when it leaves, but not while there is
+   unsent text in the input line.
 6. The quick keys beside the input (Esc, ^C, Tab, ↑ ↓ ← →, ⌫ delete, ⌦ forward delete, 1, 2, 3, ⏎)
    answer menus such as Claude Code's permission prompts and edit the remote line without
    leaving the input line. They are greyed out in raw mode, where your keyboard sends them itself.

@@ -8,6 +8,8 @@
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
   let dialog = $state<HTMLDialogElement | null>(null);
+  /** The click began on the backdrop, not as a drag (selecting text) out of the panel. */
+  let pressedOutside = false;
   let hostInput = $state<HTMLInputElement | null>(null);
   let cmdInput = $state<HTMLTextAreaElement | null>(null);
   let tab = $state<"form" | "paste">("form");
@@ -25,6 +27,8 @@
   let parsing = $state(false);
 
   let testing = $state(false);
+  /** The current test; results of an earlier one (the dialog was closed meanwhile) are dropped. */
+  let testReq = 0;
   let test = $state<TestResult | null>(null);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
@@ -65,6 +69,8 @@
     options = [];
     parseError = saveError = null;
     test = null;
+    testing = false;
+    testReq++;
   }
 
   const opt = (s: string) => (s.trim() === "" ? null : s.trim());
@@ -127,12 +133,14 @@
 
   async function runTest() {
     if (!valid) return;
+    const req = ++testReq;
     testing = true;
     test = null;
+    let result: TestResult;
     try {
-      test = await api.testConnection(target());
+      result = await api.testConnection(target());
     } catch (e) {
-      test = {
+      result = {
         ok: false,
         latencyMs: null,
         os: null,
@@ -141,9 +149,10 @@
         codexVersion: null,
         error: errText(e),
       };
-    } finally {
-      testing = false;
     }
+    if (req !== testReq) return;
+    test = result;
+    testing = false;
   }
 
   async function save(e: SubmitEvent) {
@@ -171,8 +180,9 @@
 <dialog
   bind:this={dialog}
   onclose={() => (open = false)}
+  onpointerdown={(e) => (pressedOutside = e.target === dialog)}
   onclick={(e) => {
-    if (e.target === dialog) open = false;
+    if (e.target === dialog && pressedOutside) open = false;
   }}
 >
   <div class="panel">

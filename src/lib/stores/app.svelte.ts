@@ -56,6 +56,11 @@ export interface Conn {
   drafts: Record<string, Draft>;
   /** The pane last shown, whose draft stays up while there is no layout (reconnecting). */
   lastPane: string;
+  /**
+   * Set from ⌘T until the new window is there: lines already entered for it. What is typed
+   * meanwhile belongs to the new window, not to the one still on screen.
+   */
+  opening: string[] | null;
 }
 
 export type View =
@@ -94,6 +99,10 @@ export const SESSION_RE = /^[A-Za-z0-9_.-]+$/;
 export const DEFAULT_SESSION = "paneline";
 const HISTORY_MAX = 200;
 const RESIZE_DEBOUNCE_MS = 100;
+/** Draft key for a window that is still being opened. */
+const NEW_WINDOW = "new";
+/** A new window that hasn't shown up after this long isn't coming. */
+const OPENING_LIMIT_MS = 10_000;
 
 export function errText(e: unknown): string {
   if (typeof e === "string") return e;
@@ -176,6 +185,15 @@ class AppStore {
   private saving = new Set<keyof Settings>();
   /** Connections whose next layout is the first after (re)connecting. */
   private reattached = new Set<number>();
+  /**
+   * The window picked last, until tmux has confirmed it (or the connection is back). Layouts
+   * requested before the pick still name the previous window; they don't undo it.
+   */
+  private picked = new Map<number, { windowId: string }>();
+  /** Panes that existed when a new window was asked for. */
+  private knownPanes = new Map<number, Set<string>>();
+  /** tmux actions per connection, one at a time: Tauri may run two calls in either order. */
+  private actions = new Map<string, Promise<void>>();
   private scanners = new Map<string, AlertScanner>();
   private lastNotified = new Map<string, number>();
 
@@ -242,8 +260,9 @@ class AppStore {
       this.view.kind === "conn" && this.view.uid === c.uid && w.active;
     const k = `${c.uid}:${w.id}`;
     if (alerts.length > 0) {
-      if (onScreen && this.appActive) return;
-      if (this.attention[k] !== "bell") this.attention[k] = "bell";
+      const inFront = onScreen && this.appActive;
+      if (inFront && activePane(c)?.id === paneId) return;
+      if (!inFront && this.attention[k] !== "bell") this.attention[k] = "bell";
       if (!this.isMuted(c.hostId))
         this.notifyAlert(c, w.name, pk, alerts[alerts.length - 1]);
     } else if (!onScreen && !this.attention[k]) {
@@ -274,6 +293,7 @@ class AppStore {
   }
 
   isRaw(connId: string, paneId: string): boolean {
+    if (this.byId(connId)?.opening) return false;
     const k = paneKey(connId, paneId);
     return this.rawOverride[k] ?? this.alt[k] ?? false;
   }
@@ -288,11 +308,28 @@ class AppStore {
   toggleRaw(): void {
     const c = this.shown;
     const p = c && activePane(c);
-    if (!c?.id || !p) return;
+    if (!c?.id || !p || c.opening) return;
     const k = paneKey(c.id, p.id);
     const next = !this.isRaw(c.id, p.id);
     this.rawOverride[k] = next;
     if (next) this.focusTerminal();
+    else this.focusComposer();
+  }
+
+  /** False while the user is in another text field (renaming a tab, say) or a dialog. */
+  mayTakeFocus(): boolean {
+    const el = document.activeElement;
+    return !(
+      document.querySelector("dialog[open]") ||
+      (el?.matches("input, textarea, select") &&
+        !el.closest(".composer, .xterm"))
+    );
+  }
+
+  /** Put the focus where typing goes: the terminal in raw mode, else the input line. */
+  takeFocus(): void {
+    if (!this.mayTakeFocus()) return;
+    if (this.raw) this.focusTerminal();
     else this.focusComposer();
   }
 
@@ -358,15 +395,25 @@ class AppStore {
         const k = paneKey(connId, paneId);
         this.alt[k] = alternate;
         delete this.rawOverride[k];
+        // Not in the middle of typing: the rest of the line would go to the program as keys.
+        const on = this.byId(connId);
+        if (alternate && on && this.draft(on, paneId))
+          this.rawOverride[k] = false;
         const c = this.shown;
-        const p = c && activePane(c);
-        if (c?.id === connId && p?.id === paneId) {
-          if (alternate) this.focusTerminal();
-          else this.focusComposer();
-        }
+        if (c?.id === connId && activePane(c)?.id === paneId) this.takeFocus();
       },
       redirectToComposer: () => this.focusComposer(),
-      onData: (connId, paneId, data) => this.queueRaw(connId, paneId, data),
+      onData: (connId, paneId, data) => {
+        // Nothing typed while the connection is down is kept: the banner says it is down.
+        if (this.byId(connId)?.status === "connected")
+          this.queueRaw(connId, paneId, data);
+      },
+      onPaste: (connId, paneId, text) => {
+        if (this.byId(connId)?.status !== "connected") return;
+        this.queueJob(connId, () =>
+          api.sendInput(connId, paneId, text, true, false),
+        ).catch((e) => this.flash(errText(e)));
+      },
       onOutput: (connId, paneId, bytes) =>
         this.onPaneOutput(connId, paneId, bytes),
       onStale: (connId, paneId) => {
@@ -380,8 +427,11 @@ class AppStore {
       },
     };
     const syncActive = () => {
+      const was = this.appActive;
       this.appActive =
         document.visibilityState === "visible" && document.hasFocus();
+      // ~/.ssh/config may have been edited meanwhile.
+      if (this.appActive && !was && this.hostsLoaded) void this.refreshHosts();
     };
     syncActive();
     window.addEventListener("focus", syncActive);
@@ -608,6 +658,7 @@ class AppStore {
       history: [],
       drafts: {},
       lastPane: "",
+      opening: null,
     };
     this.conns.push(c);
     this.view = { kind: "conn", uid: c.uid };
@@ -636,7 +687,10 @@ class AppStore {
   async reconnect(uid: number): Promise<void> {
     const c = this.conns.find((x) => x.uid === uid);
     if (!c) return;
-    if (c.id) terminals.disposeConn(c.id);
+    if (c.id) {
+      terminals.disposeConn(c.id);
+      this.forgetPanes(c.id);
+    }
     c.id = null;
     c.windows = [];
     c.status = "connecting";
@@ -696,10 +750,8 @@ class AppStore {
     if (id) {
       terminals.disposeConn(id);
       this.lastSize.delete(id);
-      for (const k of Object.keys(this.alt))
-        if (k.startsWith(id + "/")) delete this.alt[k];
-      for (const k of Object.keys(this.rawOverride))
-        if (k.startsWith(id + "/")) delete this.rawOverride[k];
+      this.actions.delete(id);
+      this.forgetPanes(id);
       if (live) {
         try {
           await api.disconnect(id);
@@ -710,6 +762,16 @@ class AppStore {
     }
   }
 
+  /** Drop what is remembered about panes of a connection, except those in `live`. */
+  private forgetPanes(connId: string, live?: Set<string>): void {
+    const gone = (key: string) =>
+      key.startsWith(connId + "/") && !live?.has(key.slice(connId.length + 1));
+    for (const rec of [this.alt, this.rawOverride])
+      for (const k of Object.keys(rec)) if (gone(k)) delete rec[k];
+    for (const map of [this.scanners, this.lastNotified])
+      for (const k of map.keys()) if (gone(k)) map.delete(k);
+  }
+
   private onState(e: StateEvent): void {
     const c = this.byId(e.connId);
     if (!c) {
@@ -718,13 +780,20 @@ class AppStore {
     }
     const was = c.status;
     c.status = e.status;
-    if (e.status !== "connected") this.reattached.add(c.uid);
+    if (e.status !== "connected") {
+      this.reattached.add(c.uid);
+      this.opened(c, null);
+    }
     c.message = e.message;
     if (e.status === "connected" && was !== "connected") {
       this.markWorking(c.hostId);
       // Re-send the last known size (once after connect / re-attach).
       const s = this.lastSize.get(e.connId);
       if (s) this.sendResize(e.connId, s.cols, s.rows);
+      // A tab picked while the connection was down.
+      const pick = this.picked.get(c.uid);
+      if (pick)
+        void this.tmux(c, { type: "selectWindow", windowId: pick.windowId });
     }
   }
 
@@ -734,9 +803,14 @@ class AppStore {
       if (this.inFlight > 0) this.pendingLayout.set(e.connId, e);
       return;
     }
-    c.sessionName = e.sessionName;
-    const typedFor = this.draftKey(c);
+    // Renamed on the server: reconnecting goes to the session's current name.
+    c.sessionName = c.session = e.sessionName;
+    const typedFor = activePane(c)?.id ?? c.lastPane;
     c.windows = [...e.windows].sort((a, b) => a.index - b.index);
+    const pick = this.picked.get(c.uid);
+    if (pick && c.windows.some((w) => w.id === pick.windowId))
+      for (const w of c.windows) w.active = w.id === pick.windowId;
+    else this.picked.delete(c.uid);
     const live = new Set<string>();
     for (const w of e.windows)
       for (const p of w.panes) {
@@ -744,6 +818,10 @@ class AppStore {
         terminals.noteSize(e.connId, p.id, p.width, p.height);
       }
     terminals.prune(e.connId, live);
+    this.forgetPanes(e.connId, live);
+    const known = c.opening && this.knownPanes.get(c.uid);
+    const fresh = known && [...live].find((id) => !known.has(id));
+    if (fresh) this.opened(c, fresh);
     c.lastPane = activePane(c)?.id ?? c.lastPane;
     this.settleDrafts(c, typedFor, live);
   }
@@ -761,6 +839,7 @@ class AppStore {
     for (const id of Object.keys(c.drafts))
       if (
         !live.has(id) &&
+        id !== NEW_WINDOW &&
         !(this.editor?.uid === c.uid && this.editor.paneId === id)
       )
         delete c.drafts[id];
@@ -799,18 +878,39 @@ class AppStore {
   }
 
   async tmux(c: Conn, action: TmuxAction): Promise<void> {
-    if (!c.id) return;
-    // Optimistic selection so tab / pane switches feel instant; the next layout snapshot wins.
+    const connId = c.id;
+    if (!connId) return;
+    // Selections apply at once, so tab / pane switches feel instant.
+    let pick: { windowId: string } | undefined;
     if (action.type === "selectWindow") {
+      if (c.opening) {
+        // Something was already entered for the new window: let it arrive first.
+        if (c.opening.length || c.drafts[NEW_WINDOW]) return;
+        this.opened(c, null);
+      }
       for (const w of c.windows) w.active = w.id === action.windowId;
+      pick = { windowId: action.windowId };
+      this.picked.set(c.uid, pick);
     } else if (action.type === "selectPane") {
       const w = activeWindow(c);
       if (w) for (const p of w.panes) p.active = p.id === action.paneId;
     }
+    if (c.status !== "connected") return; // a picked window is selected once it is back
+    const run = (this.actions.get(connId) ?? Promise.resolve()).then(() =>
+      api.tmuxAction(connId, action),
+    );
+    this.actions.set(
+      connId,
+      run.catch(() => {}),
+    );
     try {
-      await api.tmuxAction(c.id, action);
+      await run;
     } catch (e) {
       this.flash(errText(e));
+      if (action.type === "newWindow") this.opened(c, null);
+    } finally {
+      if (pick && this.picked.get(c.uid) === pick && c.status === "connected")
+        this.picked.delete(c.uid);
     }
   }
 
@@ -822,7 +922,35 @@ class AppStore {
 
   newWindow(): void {
     const c = this.shown;
-    if (c?.status === "connected") void this.tmux(c, { type: "newWindow" });
+    if (c?.status !== "connected" || c.opening) return;
+    const known = new Set(c.windows.flatMap((w) => w.panes.map((p) => p.id)));
+    this.knownPanes.set(c.uid, known);
+    c.opening = [];
+    void this.tmux(c, { type: "newWindow" });
+    setTimeout(() => {
+      if (this.knownPanes.get(c.uid) === known) this.opened(c, null);
+    }, OPENING_LIMIT_MS);
+  }
+
+  /**
+   * The new window is there (`paneId`), or isn't coming (null): hand over what was entered for
+   * it. Without a window it goes back to the input line, unsent.
+   */
+  private opened(c: Conn, paneId: string | null): void {
+    const lines = c.opening;
+    if (!lines) return;
+    c.opening = null;
+    this.knownPanes.delete(c.uid);
+    const typed = c.drafts[NEW_WINDOW];
+    delete c.drafts[NEW_WINDOW];
+    if (paneId) {
+      for (const line of lines) void this.sendOrKeep(line, c, paneId);
+      if (typed) c.drafts[paneId] = typed;
+      return;
+    }
+    const text = [this.draft(c), ...lines, typed?.text].filter(Boolean);
+    if (text.length > (this.draft(c) ? 1 : 0))
+      this.setDraft(c, text.join("\n"));
   }
 
   /** Send a composer line to the shown connection's active pane, or to pane `to` of `c`. */
@@ -832,30 +960,38 @@ class AppStore {
     to: string | undefined = c && activePane(c)?.id,
   ): Promise<boolean> {
     if (!c?.id || !to || c.status !== "connected") return false;
-    // Trailing newlines/spaces would land in the program's input (e.g. an extra line in
-    // Claude Code's prompt) before the Enter; Send means "this, then Enter".
-    const text = raw.replace(/\s+$/, "");
-    const short = !text.includes("\n") && text.length <= 200;
-    // Long or multi-line text goes as a paste: the backend uses tmux `paste-buffer -p`,
-    // which adds bracketed-paste markers only if the pane's program asked for them.
-    const bracketed = !short;
     try {
-      const connId = c.id,
-        paneId = to;
-      await this.queueJob(connId, () =>
-        api.sendInput(connId, paneId, text, bracketed, true),
-      );
+      await this.deliver(raw, c, c.id, to);
+      return true;
     } catch (e) {
       this.flash(errText(e));
       return false;
     }
+  }
+
+  private async deliver(
+    raw: string,
+    c: Conn,
+    connId: string,
+    paneId: string,
+  ): Promise<void> {
+    // Trailing newlines/spaces would land in the program's input (e.g. an extra line in
+    // Claude Code's prompt) before the Enter; Send means "this, then Enter".
+    const text = raw.replace(/\s+$/, "");
+    // Anything but one short plain line goes as a paste (typed as a key, a tab would complete a
+    // word): the backend uses tmux `paste-buffer -p`, which adds bracketed-paste markers only
+    // if the pane's program asked for them.
+    const bracketed = text.length > 200 || /[\x00-\x1f\x7f]/.test(text);
+    // Before the answer, so that ↑ right after Enter finds this line and not the one before.
     if (text.trim() && c.history[c.history.length - 1] !== text) {
       c.history.push(text);
       if (c.history.length > HISTORY_MAX)
         c.history.splice(0, c.history.length - HISTORY_MAX);
     }
-    terminals.get(c.id, to)?.term.scrollToBottom();
-    return true;
+    await this.queueJob(connId, () =>
+      api.sendInput(connId, paneId, text, bracketed, true),
+    );
+    terminals.get(connId, paneId)?.term.scrollToBottom();
   }
 
   // ---- composer draft and local history ----
@@ -863,6 +999,7 @@ class AppStore {
 
   /** The pane the input line writes to; the last one shown while there is no layout. */
   draftKey(c: Conn): string {
+    if (c.opening) return NEW_WINDOW;
     return activePane(c)?.id ?? c.lastPane;
   }
 
@@ -876,16 +1013,36 @@ class AppStore {
     else delete c.drafts[paneId];
   }
 
-  /**
-   * Send a pane's draft. It is cleared right away, and comes back if it couldn't be sent and
-   * nothing else has been typed meanwhile.
-   */
-  async sendDraft(c: Conn, paneId = this.draftKey(c)): Promise<boolean> {
+  /** Send a pane's draft, which is cleared right away. */
+  async sendDraft(c: Conn, paneId = this.draftKey(c)): Promise<void> {
+    if (!c.id || c.status !== "connected") return;
     const text = this.draft(c, paneId);
     this.setDraft(c, "", paneId);
-    const ok = await this.send(text, c, paneId);
-    if (!ok && !this.draft(c, paneId)) this.setDraft(c, text, paneId);
-    return ok;
+    if (paneId === NEW_WINDOW) c.opening?.push(text);
+    else await this.sendOrKeep(text, c, paneId);
+  }
+
+  /**
+   * Text that couldn't be sent goes back to the input line. If something else has been typed
+   * there by now, it stays in the history and the notice says so.
+   */
+  private async sendOrKeep(
+    text: string,
+    c: Conn,
+    paneId: string,
+  ): Promise<void> {
+    if (!c.id) return;
+    try {
+      await this.deliver(text, c, c.id, paneId);
+    } catch (e) {
+      const free = !this.draft(c, paneId);
+      if (free) this.setDraft(c, text, paneId);
+      this.flash(
+        free || !text.trim()
+          ? errText(e)
+          : `${errText(e)}\nNot sent, still in the history (↑): ${text}`,
+      );
+    }
   }
 
   /** ↑ at the first line: show the previous history entry. False if there is none. */
@@ -925,11 +1082,19 @@ class AppStore {
     else this.focusComposer();
   }
 
+  /** Dismiss the notice and go back to typing. */
+  dismissNotice(): void {
+    clearTimeout(this.noticeTimer);
+    this.notice = null;
+    if (this.raw) this.focusTerminal();
+    else this.focusComposer();
+  }
+
   /** Send raw bytes (quick keys) to the shown connection's active pane. */
   sendRaw(data: string): void {
     const c = this.shown;
     const p = c && activePane(c);
-    if (!c?.id || !p || c.status !== "connected") return;
+    if (!c?.id || !p || c.status !== "connected" || c.opening) return;
     this.queueRaw(c.id, p.id, data);
   }
 

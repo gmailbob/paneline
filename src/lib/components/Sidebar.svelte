@@ -233,7 +233,8 @@
                     : "Disconnect"}
                   onclick={(e) => {
                     e.stopPropagation();
-                    void app.close(c.uid);
+                    // A double click would also close the next one, which has moved up.
+                    if (e.detail <= 1) void app.close(c.uid);
                   }}
                 >
                   ✕

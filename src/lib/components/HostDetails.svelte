@@ -71,6 +71,12 @@
     sessions = null;
     sessionsError = null;
     killError = null;
+    // Nothing of the previous host carries over, including answers that are still on their way.
+    sessionsReq++;
+    sessionsLoading = false;
+    testing = false;
+    killing = null;
+    session = DEFAULT_SESSION;
     api
       .resolveHost(target)
       .then((d) => {
@@ -163,10 +169,10 @@
       await api.killSession(host.target, s.name);
     } catch (e) {
       if (host.id === id) killError = { name: s.name, text: errText(e) };
-    } finally {
-      killing = null;
     }
-    if (host.id === id) await loadSessions();
+    if (host.id !== id) return;
+    killing = null;
+    await loadSessions();
   }
 
   async function runTest() {
@@ -192,7 +198,7 @@
           error: errText(e),
         };
     } finally {
-      testing = false;
+      if (host.id === id) testing = false;
     }
   }
 

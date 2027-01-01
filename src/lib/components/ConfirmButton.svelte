@@ -22,6 +22,7 @@
 
   function click(e: MouseEvent) {
     e.stopPropagation();
+    if (e.detail > 1) return; // the second half of a double click confirms nothing
     if (armed) {
       armed = false;
       clearTimeout(timer);

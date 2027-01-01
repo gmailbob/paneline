@@ -152,9 +152,10 @@ HostKeyAlias, AddKeysToAgent, Compression, IPQoS`). Never allow `ProxyCommand`,
   Shift+Enter newline, local history (↑/↓ at the edges). Unsent text is kept per pane. ⌘E opens
   the same draft in a popup editor, which stays on that pane until closed. In raw mode the quick
   keys and Send are disabled: the keyboard sends everything itself.
-  Single-line short text is sent as keys + CR; long or multi-line text as bracketed paste
-  when the pane has bracketed paste on (xterm `modes.bracketedPasteMode`), then CR.
-  Raw-mode toggle (Ctrl+`), auto-on while the pane is on the alternate screen. Outside raw mode
+  One short plain line is sent as keys + CR; anything else, and text pasted in raw mode, goes
+  through tmux's `paste-buffer -p`, which knows whether the program wants bracketed pastes.
+  Raw-mode toggle (Ctrl+`), auto-on while the pane is on the alternate screen unless there is
+  unsent text for it. Outside raw mode
   the mouse stays with the terminal (selection) even if the program asks for it; only the wheel
   is passed on.
 - Clean, native-feeling: system UI font for chrome, SF Mono/Menlo for terminal.

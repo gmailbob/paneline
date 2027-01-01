@@ -52,6 +52,12 @@ export interface TerminalHooks {
   redirectToComposer(): void;
   /** Raw-mode keystrokes / data. */
   onData(connId: string, paneId: string, data: string): void;
+  /**
+   * Text pasted in raw mode. Not sent as xterm would: only tmux knows for sure whether the
+   * program wants pastes marked as such (xterm forgets it in a redraw), and unmarked lines
+   * would each be entered on their own.
+   */
+  onPaste(connId: string, paneId: string, text: string): void;
   /** Live output of a pane (not restores), for activity and bell detection. */
   onOutput(connId: string, paneId: string, bytes: Uint8Array): void;
   /** The pane's size has settled after a change: ask the backend to redraw it. */
@@ -232,7 +238,8 @@ class TerminalRegistry {
       const scrolledUp = b.type === "normal" ? b.baseY - b.viewportY : 0;
       // The reset goes through the stream (RIS) rather than `term.reset()`: it then comes after
       // output still waiting to be parsed, and no blank frame is drawn before the contents.
-      term.write("\x1bc");
+      // It leaves a hidden cursor hidden; the redraw hides it again if it should be.
+      term.write("\x1bc\x1b[?25h");
       term.write(data);
       term.write(post, () => {
         // A newer redraw has started, or the terminal is gone.
@@ -431,6 +438,26 @@ class TerminalRegistry {
     term.parser.registerEscHandler({ final: "c" }, () => {
       entry.mouse = { tracking: null, sgr: false }; // full reset
       return false;
+    });
+
+    el.addEventListener(
+      "paste",
+      (ev) => {
+        if (!isRaw()) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const text = ev.clipboardData?.getData("text/plain");
+        if (text) this.hooks?.onPaste(connId, paneId, text);
+      },
+      { capture: true },
+    );
+    // A click that selects nothing leaves the input line ready to type in (moving the focus only
+    // once a key is pressed is too late for an input method's first letter).
+    el.addEventListener("mouseup", (ev) => {
+      if (ev.button !== 0) return;
+      setTimeout(() => {
+        if (!isRaw() && !term.hasSelection()) this.hooks?.redirectToComposer();
+      });
     });
 
     el.addEventListener(

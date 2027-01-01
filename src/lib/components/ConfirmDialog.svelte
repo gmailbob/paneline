@@ -22,6 +22,8 @@
   } = $props();
 
   let dialog = $state<HTMLDialogElement | null>(null);
+  /** The click began on the backdrop, not as a drag (selecting text) out of the panel. */
+  let pressedOutside = false;
   let cancelBtn = $state<HTMLButtonElement | null>(null);
 
   $effect(() => {
@@ -45,8 +47,9 @@
     open = false;
     onclose?.();
   }}
+  onpointerdown={(e) => (pressedOutside = e.target === dialog)}
   onclick={(e) => {
-    if (e.target === dialog) open = false;
+    if (e.target === dialog && pressedOutside) open = false;
   }}
 >
   <div class="panel">

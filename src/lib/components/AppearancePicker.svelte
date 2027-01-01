@@ -249,6 +249,8 @@
     bottom: calc(100% + 6px);
     z-index: 50;
     width: 540px;
+    max-height: calc(100vh - 68px);
+    overflow-y: auto;
     padding: 12px 12px 14px;
     border: 1px solid var(--border-strong);
     border-radius: 10px;

@@ -4,6 +4,8 @@
 // - OSC 9 ; <text> (iTerm2 / ConEmu): a notification with text. "9;4;..." is ConEmu's
 //   progress report, not a notification, and is ignored.
 // - OSC 777 ; notify ; <title> ; <body> (urxvt / foot / Ghostty).
+// - The same wrapped for tmux (DCS tmux; ... ST with every ESC doubled), as programs send them when
+//   they know they run inside it. tmux hands that to us as it is.
 // One scanner per pane; state carries across chunk boundaries.
 
 export interface Alert {
@@ -15,6 +17,7 @@ export interface Alert {
 const ESC = 0x1b;
 const BEL = 0x07;
 const MAX_OSC = 2048;
+const TMUX = "tmux;";
 
 const enum S {
   Normal,
@@ -22,7 +25,7 @@ const enum S {
   /** Inside an OSC string, collecting it. */
   Osc,
   OscEsc,
-  /** Inside DCS / SOS / PM / APC: skipped (a BEL there is not a bell). */
+  /** Inside DCS / SOS / PM / APC: skipped (a BEL there is not a bell), except tmux's. */
   Str,
   StrEsc,
 }
@@ -32,6 +35,9 @@ const decoder = new TextDecoder();
 export class AlertScanner {
   private s = S.Normal;
   private osc: number[] = [];
+  /** Contents of the current DCS, as far as needed. */
+  private str: number[] = [];
+  private inner: AlertScanner | null = null;
 
   /** Feed a chunk of pane output; returns the alerts it completes (usually none). */
   feed(bytes: Uint8Array): Alert[] {
@@ -55,9 +61,10 @@ export class AlertScanner {
             b === 0x58 /* X */ ||
             b === 0x5e /* ^ */ ||
             b === 0x5f /* _ */
-          )
+          ) {
             this.s = S.Str;
-          else this.s = b === ESC ? S.Esc : S.Normal;
+            this.str = [];
+          } else this.s = b === ESC ? S.Esc : S.Normal;
           break;
         case S.Osc:
           if (b === BEL) {
@@ -79,14 +86,33 @@ export class AlertScanner {
           break;
         case S.Str:
           if (b === ESC) this.s = S.StrEsc;
-          else if (b === BEL) this.s = S.Normal; // some programs end strings with BEL
+          else if (b === BEL && !this.forTmux())
+            this.s = S.Normal; // some programs end strings with BEL
+          else if (this.str.length < MAX_OSC) this.str.push(b);
           break;
         case S.StrEsc:
-          this.s = b === 0x5c ? S.Normal : S.Str;
+          if (b === 0x5c) {
+            if (this.forTmux()) {
+              this.inner ??= new AlertScanner();
+              const body = new Uint8Array(this.str.slice(TMUX.length));
+              for (const a of this.inner.feed(body)) push(a);
+            }
+            this.str = [];
+            this.s = S.Normal;
+          } else {
+            // ESC ESC stands for one ESC in a string for tmux.
+            if (this.str.length < MAX_OSC) this.str.push(ESC);
+            if (b !== ESC && this.str.length < MAX_OSC) this.str.push(b);
+            this.s = S.Str;
+          }
           break;
       }
     }
     return out ?? [];
+  }
+
+  private forTmux(): boolean {
+    return [...TMUX].every((ch, i) => this.str[i] === ch.charCodeAt(0));
   }
 
   private finishOsc(): Alert | null {

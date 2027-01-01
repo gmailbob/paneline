@@ -239,7 +239,7 @@
 <ConfirmDialog
   bind:open={confirmOpen}
   title="End this session?"
-  message={`“${endingWindow?.name ?? ""}” is the last window of session “${conn.sessionName}”. Closing it stops its programs and ends the session; Paneline then reconnects to a new, empty session.`}
+  message={`“${endingWindow?.name ?? ""}” is the last window of session “${conn.sessionName}”. Closing it stops its programs, ends the session and disconnects.`}
   confirmLabel="End session"
   destructive
   onconfirm={() => {

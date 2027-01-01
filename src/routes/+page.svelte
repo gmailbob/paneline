@@ -89,9 +89,20 @@
       app.selectWindowAt(Number(e.key) - 1);
     }
   }
+
+  /**
+   * The web view's own menu has "Reload", which would throw the interface away while its
+   * connections live on in the backend. Text keeps its menu (copy, paste).
+   */
+  function oncontextmenu(e: MouseEvent) {
+    const onText =
+      (e.target as Element).closest?.("input, textarea, .xterm") ||
+      getSelection()?.isCollapsed === false;
+    if (!onText) e.preventDefault();
+  }
 </script>
 
-<svelte:window onkeydowncapture={onkeydown} />
+<svelte:window onkeydowncapture={onkeydown} {oncontextmenu} />
 
 <div class="app">
   {#if !app.settings.sidebarHidden}
@@ -103,7 +114,7 @@
       <div class="banner err" role="alert">
         <span class="icon" aria-hidden="true">!</span>
         <span class="msg"><ErrorView inline text={app.notice} /></span>
-        <button type="button" class="link" onclick={() => (app.notice = null)}>
+        <button type="button" class="link" onclick={() => app.dismissNotice()}>
           Dismiss
         </button>
       </div>
@@ -116,28 +127,33 @@
     {/if}
     {#if shown}
       <WindowTabs conn={shown} />
-      {@render notice()}
       {#if shown.status === "error"}
+        {@render notice()}
         <ConnectionError conn={shown} />
       {:else}
-        {#if shown.status === "reconnecting"}
-          <div class="banner warn" role="status">
-            <span class="spin" aria-hidden="true"></span>
-            <div class="text">
-              <span class="title">Reconnecting to {shown.label}…</span>
-              {#if shown.message}<span class="msg">
-                  <ErrorView inline text={shown.message} />
-                </span>{/if}
+        <!-- Over the terminal: taking space from it would resize the remote programs twice. -->
+        <div class="overlay">
+          {@render notice()}
+          {#if shown.status === "reconnecting"}
+            <div class="banner warn" role="status">
+              <span class="spin" aria-hidden="true"></span>
+              <div class="text">
+                <span class="title">Reconnecting to {shown.label}…</span>
+                {#if shown.message}<span class="msg">
+                    <ErrorView inline text={shown.message} />
+                  </span>{/if}
+              </div>
+              <button
+                type="button"
+                class="link"
+                onclick={() => app.close(shown.uid)}
+              >
+                Disconnect
+              </button>
             </div>
-            <button
-              type="button"
-              class="link"
-              onclick={() => app.close(shown.uid)}
-            >
-              Disconnect
-            </button>
-          </div>
-        {:else if shown.status === "disconnected"}
+          {/if}
+        </div>
+        {#if shown.status === "disconnected"}
           <div class="banner" role="status">
             <span class="icon" aria-hidden="true">–</span>
             <div class="text">
@@ -211,6 +227,14 @@
     align-items: center;
     height: 40px;
     padding: 0 10px;
+  }
+  .overlay {
+    position: relative;
+    z-index: 5;
+    height: 0;
+  }
+  .overlay > :global(.banner) {
+    box-shadow: 0 4px 12px var(--shadow-near);
   }
   .banner {
     display: flex;

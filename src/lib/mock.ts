@@ -888,20 +888,13 @@ export function createMockBackend(): { api: Api; events: Events } {
           c.windows = c.windows.filter((w) => w.id !== action.windowId);
           c.active = Math.min(c.active, c.windows.length - 1);
           if (c.windows.length === 0) {
-            // Like the backend: the session ends, tmux exits and the connection re-attaches
-            // into a fresh session.
-            emitState(connId, "reconnecting", "tmux exited: server exited");
-            setTimeout(() => {
-              if (!conns.has(connId)) return;
-              const p = newPane();
-              c.windows = [
-                { id: `@${winSeq++}`, name: "zsh", panes: [p], activePane: 0 },
-              ];
-              c.active = 0;
-              emitState(connId, "connected");
-              emitLayout(c);
-              restore(c, p, PROMPT, PROMPT_W, 0);
-            }, 1000);
+            // Like the backend: the session ends, and the connection with it.
+            conns.delete(connId);
+            emitState(
+              connId,
+              "disconnected",
+              "the tmux session ended (closed or killed on the server) or was detached elsewhere",
+            );
           } else emitLayout(c);
           break;
         case "renameWindow": {

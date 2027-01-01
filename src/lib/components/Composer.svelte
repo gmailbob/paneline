@@ -17,7 +17,7 @@
     void conn.uid;
     const el = ta;
     untrack(() => {
-      if (el && !app.raw) el.focus();
+      if (el && !app.raw && app.mayTakeFocus()) el.focus();
     });
   });
 
