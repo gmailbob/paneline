@@ -24,8 +24,9 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
 1. Pick a host on the left: hosts come from `~/.ssh/config` (including `Include` files), plus
    connections you saved with **New connection** (a form, or paste an `ssh …` command).
    Hosts you don't use as shells (git-only servers, for example) can be hidden from the row's
-   hover button or right-click menu; they move to a collapsed **Hidden** group.
-2. **Test** shows latency, OS, tmux version and the coding agents it finds (Claude Code, Codex), or ssh's own error text.
+   ⋯ button or right-click menu; they move to a collapsed **Hidden** group.
+2. **Test** shows latency, OS, tmux version and the coding agents it finds (Claude Code, Codex),
+   or ssh's own error text.
 3. **Connect** attaches to (or creates) the tmux session, `paneline` by default. The
    **Sessions** list under it shows every tmux session on the host, to attach to or end one.
    It loads by itself only for hosts that have worked before; otherwise click **Load sessions**,
@@ -38,7 +39,9 @@ Requirements: Node 22, Rust (stable, 1.92 or newer), the Tauri CLI (`cargo insta
      a line, `Cmd+Enter` sends, and Esc closes it and keeps the text.
    - Short single-line text is typed as keys followed by Enter. Long or multi-line text is
      delivered as a paste (tmux adds bracketed-paste markers only if the program wants them),
-     so a multi-line prompt to Claude Code arrives as one message.
+     so a multi-line prompt to Claude Code arrives as one message. So is what you paste in raw
+     mode.
+   - Text that couldn't be sent comes back to the input line, or stays in the history (**↑**).
 5. **Raw mode** (`Ctrl+\``) sends every key straight to the remote: for Ctrl-C, Tab completion,
    arrow keys and full-screen programs. While it's on, a notice takes the input line's place
    so it's clear where typing goes. It switches on by itself while a pane is on the
@@ -111,7 +114,7 @@ npm run check                                                 # (repo root) Svel
   message in the notification.
   To keep a host quiet, use its ⋯ button (or right-click) → Mute notifications (its dots still show).
 - The app has one light and one dark look and uses the one that matches the terminal's colours. The
-  terminal has 16 colour presets (palette button in the sidebar footer): Paneline Light, One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha,
-  Gruvbox Light/Dark, Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light,
-  Dracula, Ubuntu. The same popover sets the terminal font (from popular coding fonts installed
+  terminal has 16 colour presets (palette button in the sidebar footer): Paneline Light,
+  One Light/Dark, Solarized Light/Dark, Catppuccin Latte/Mocha, Gruvbox Light/Dark,
+  Rosé Pine Dawn/Rosé Pine, Tokyo Night Day/Tokyo Night, Everforest Light, Dracula, Ubuntu. The same popover sets the terminal font (from popular coding fonts installed
   on the Mac) and size; ⌘+ / ⌘− / ⌘0 change the size.

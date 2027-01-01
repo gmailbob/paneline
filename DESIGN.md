@@ -12,7 +12,8 @@ terminals with lag-free typing**.
   Ctrl-C, arrows, Tab, full-screen programs and menus.
 - Paneline runs the **system `ssh`** (never an SSH library): if `ssh <args>` works in the
   user's terminal it works in the app, with the same error text when it doesn't.
-- Server requirements: `sshd` + `tmux` (3.1 or newer: `capture-pane -N`, `copy-mode -q`). Nothing else is installed on the server.
+- Server requirements: `sshd` + `tmux` (3.1 or newer: `capture-pane -N`, `copy-mode -q`). Nothing
+  else is installed on the server.
 
 Non-goals (for now): mosh-style prediction, remote file editing, Claude-specific modes,
 app themes beyond one light and one dark look, mobile.
@@ -22,6 +23,7 @@ app themes beyond one light and one dark look, mobile.
 ```
 src-tauri/src/
   lib.rs, state.rs, commands.rs, error.rs, types.rs   architect (shared contract)
+  settings.rs, open.rs, tray.rs                        architect (settings.json, open.json, menu bar)
   ssh/   mod.rs config.rs parse.rs store.rs           agent "ssh"
   tmux/  mod.rs protocol.rs (+ more files as needed)  agent "tmux"
 src/
